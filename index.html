@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f8fafc">
+<meta name="description" content="Schweizer Landeskarten, Orthofotos und Höhenlinien im festen Massstab für den Druck. Reine Browser-App für GitHub Pages.">
+<title>Schweizer Kartengenerator</title>
+<link rel="stylesheet" href="./style.css">
+<script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/geotiff@2.1.4-beta.1/dist-browser/geotiff.js"></script>
+<script type="module" src="./app.js?v=3.3"></script>
+</head>
+<body>
+<header class="topbar"><div class="brand"><span class="mark">CH</span><div><strong>Schweizer Kartengenerator</strong><small>Landeskarten · Luftbilder · Kartonreliefs</small></div></div><span class="version">Version 3.3 · GitHub Pages</span></header>
+<main class="shell">
+<aside class="settings">
+  <section><h2><span class="step">1</span> Kartentyp</h2>
+    <div class="mode-grid" id="modeGrid" role="group" aria-label="Kartentyp">
+      <button class="mode active" data-mode="karte">Landeskarte</button><button class="mode" data-mode="luftbild">Luftbild</button><button class="mode" data-mode="grau">Karte grau</button><button class="mode" data-mode="kontur">Höhenlinien</button>
+    </div>
+  </section>
+  <section><h2><span class="step">2</span> Kartenausschnitt</h2>
+    <label for="searchText">Ort, Adresse oder Berg</label>
+    <div class="horizontal"><input id="searchText" placeholder="z. B. Wädenswil, Matterhorn"><button id="findPlace" class="secondary">Suchen</button></div>
+    <div id="searchResults" class="search-results" hidden></div>
+    <div class="two"><label>Ost (LV95)<input id="east" type="number" step="1" value="2693000"></label><label>Nord (LV95)<input id="north" type="number" step="1" value="1231000"></label></div>
+    <p class="hint">Vorschau verschieben: mit der Maus ziehen oder mit dem Finger wischen.</p>
+  </section>
+  <section id="regionSection"><h2><span class="step">3</span> Gebiet farbig hervorheben</h2>
+    <label>Auswahl<select id="regionType"><option value="none" selected>Keine Hervorhebung – alles farbig</option><option value="gemeinde">Politische Gemeinde</option><option value="kanton">Kanton</option></select></label>
+    <div id="municipalityArea" hidden>
+      <label>Gemeindename<input id="municipalitySearch" placeholder="z. B. Wädenswil, Unterägeri"></label>
+      <button id="findMunicipality" class="secondary full">Gemeinde suchen</button>
+      <div id="regionResults" class="search-results" hidden></div>
+    </div>
+    <div id="cantonArea" hidden><label>Kanton<select id="cantonSelect"></select></label><button id="selectCanton" class="secondary full">Kanton übernehmen</button></div>
+    <label class="checkline"><input id="fitRegion" type="checkbox" checked> Ausgewähltes Gebiet auf der Karte einpassen</label>
+    <p id="regionStatus" class="hint">Innerhalb vollfarbig, ausserhalb heller grau. Bei Gemeinden werden angrenzende Seen vollständig farbig hervorgehoben (auch bei Grenzverläufen im See). Grundlage: amtliche swissBOUNDARIES3D-Grenzen und swissTLM3D-Gewässer.</p>
+    <button id="clearRegion" class="secondary full" hidden>Auswahl entfernen</button>
+  </section>
+  <section><h2><span class="step">4</span> Format und Massstab</h2>
+    <div class="two"><label>Papierformat<select id="paper"><option>A5</option><option selected>A4</option><option>A3</option><option>A2</option><option>A1</option><option>A0</option><option value="Benutzerdefiniert">Benutzerdefiniert</option></select></label>
+      <label id="orientationField">Ausrichtung<select id="orientation"><option value="quer" selected>Querformat</option><option value="hoch">Hochformat</option></select></label></div>
+    <div id="customPaperArea" hidden>
+      <div class="two"><label>Breite (mm)<input id="customWidth" type="number" min="20" max="5000" step="0.1" value="800" inputmode="decimal"></label>
+        <label>Höhe / Länge (mm)<input id="customHeight" type="number" min="20" max="5000" step="0.1" value="1200" inputmode="decimal"></label></div>
+      <p class="hint">Exakte Endmasse. Die Blattausrichtung ergibt sich aus Breite und Höhe; der Kartenmassstab bleibt unabhängig davon.</p>
+    </div>
+    <label>Tatsächlicher Druckmassstab 1 : <input id="scale" type="number" min="100" max="2500000" step="100" value="25000"></label>
+    <div class="chips" id="scales"><button data-scale="10000">10'000</button><button class="picked" data-scale="25000">25'000</button><button data-scale="50000">50'000</button><button data-scale="100000">100'000</button><button data-scale="200000">200'000</button><button data-scale="500000">500'000</button><button data-scale="1000000">1 Mio.</button></div>
+    <label>swisstopo-Kartenlayout (nur Darstellung)
+      <select id="mapStyle"><option value="auto" selected>Automatisch (wie bisher)</option><option value="10000">Landeskarte 1:10'000 (LK10)</option><option value="25000">Landeskarte 1:25'000 (LK25)</option><option value="50000">Landeskarte 1:50'000 (LK50)</option><option value="100000">Landeskarte 1:100'000 (LK100)</option><option value="200000">Landeskarte 1:200'000 (LK200)</option><option value="500000">Landeskarte 1:500'000 (LK500)</option><option value="1000000">Landeskarte 1:1'000'000 (LK1000)</option></select>
+    </label>
+    <p class="hint">Beispiel: LK25 als Kartenlayout und 1:5'000 als Druckmassstab. Beim Druck bleibt 1 cm = 50 m; die Signaturen werden gegenüber LK25 fünffach vergrössert.</p>
+    <p class="hint" id="cartographyInfo" aria-live="polite">Landeskarte 1:25'000 · Druck 1:25'000.</p>
+    <div class="two"><label>Rand in mm<input id="margin" type="number" min="0" max="50" step="1" value="5"></label><label>Druckauflösung<select id="dpi"><option>300</option><option>400</option><option selected>508</option><option>600</option></select></label></div>
+  </section>
+  <section id="contourSettings" hidden><h2><span class="step">5</span> Höhenlinien für Graukarton</h2>
+    <div class="two"><label>Äquidistanz (m)<input id="interval" type="number" min="1" max="1000" step="1" value="20"></label>
+      <label>Rasterprobe (m)<select id="sampling"><option>2</option><option>5</option><option selected>10</option><option>20</option><option>50</option></select></label></div>
+    <div class="two"><label>Linienstärke (mm)<input id="stroke" type="number" min="0.05" max="1" step="0.01" value="0.16"></label>
+      <label>Indexlinie jede …<select id="majorEvery"><option value="0">Keine</option><option selected value="5">5. Höhenlinie</option><option value="10">10. Höhenlinie</option></select></label></div>
+    <label class="upload">Alternativ: lokale swissALTI³D-GeoTIFFs (2 m / LV95)
+      <input id="heightFiles" type="file" accept=".tif,.tiff,image/tiff" multiple></label>
+    <p class="hint">Ohne Upload bezieht die App automatisch swissALTI³D-COGs (2 m) von swisstopo. Die Kacheln werden nacheinander verarbeitet, ohne künstliche 160-Kachel-Grenze. Abbrechen ist jederzeit möglich. Für sehr grosse Gebiete sind längere Ladezeiten und hohe Datenmengen zu erwarten. Fehlende Höhenwerte werden nicht erfunden.</p>
+    <label class="checkline contour-book-option"><input id="contourBooklet" type="checkbox"> PDF als Höhenlinien-Büchlein (Relief-Rand und Höhenzahl je Höhenstufe)</label>
+    <p class="hint">Optional: Erstes Blatt mit allen Höhenlinien, danach eine Höhenstufe pro Seite. Jede Seite enthält den Relief-Rand, jede Einzelseite zusätzlich die Höhenzahl. Keine weiteren Beschriftungen. Ohne Häkchen bleibt das Gesamt-PDF unverändert.</p>
+    <button id="makeContours" class="primary full">Höhenlinien berechnen</button>
+    <div id="contourExports" class="export-extras" hidden><button id="svgAll" class="secondary">SVG gesamt</button><button id="zipLevels" class="secondary">SVG-Stufen als ZIP</button></div>
+  </section>
+  <section><h2><span class="step">↧</span> Export</h2>
+    <div id="rasterExportOptions">
+      <label>Rasterquelle für PDF<select id="exportSource"><option selected value="original">Original-Swiss-Map-Raster / SWISSIMAGE (COG)</option><option value="wmts">Kartendienst (schnell, weniger Detail)</option></select></label>
+      <label class="upload">Optional: eigene Original-GeoTIFFs in LV95
+        <input id="mapFiles" type="file" accept=".tif,.tiff,image/tiff" multiple></label>
+      <p class="hint">Luftbilder werden auch bei A0 als EINSEITIGES Druck-PDF auf die Festplatte gestreamt (Chrome / Edge). Sie wählen den Speicherort zu Beginn. Die App verarbeitet originale SWISSIMAGE-GeoTIFFs abschnittweise, ohne ein riesiges Gesamtbild im Arbeitsspeicher zu erzeugen. Die effektive Detailauflösung hängt von Quelldaten und Druckmassstab ab. Das RGB-PDF ist nicht PDF/X-4-zertifiziert.</p>
+    </div>
+    <button id="pdfButton" class="primary full">Druck-PDF erstellen</button>
+    <div id="quality" class="quality">Die Auflösung wird berechnet …</div>
+    <p class="hint">Im Druckdialog zwingend <strong>100 % / tatsächliche Grösse</strong> wählen. Kein «An Seite anpassen».</p>
+    <button id="cancel" class="secondary full" hidden>Vorgang abbrechen</button>
+  </section>
+</aside>
+<section class="workspace">
+  <div class="workspace-head"><div><h1>Kartenvorschau</h1><p>Die weisse Seite entspricht deinem gewählten Papierformat.</p></div><div class="toolbar"><button id="zoomIn" aria-label="Kleinerer Massstab / Hineinzoomen">+</button><button id="zoomOut" aria-label="Grösserer Ausschnitt / Herauszoomen">−</button><button id="resetCenter">Wädenswil</button></div></div>
+  <div class="paper-stage"><div id="sheet" class="sheet"><canvas id="preview" aria-label="Interaktive Karten- und Druckvorschau"></canvas><div class="map-credit">© swisstopo</div></div></div>
+  <div class="status-row"><div><strong id="extentText">–</strong><small id="detailText">LV95 · EPSG:2056</small></div><div><strong id="paperText">–</strong><small id="tileText">–</small></div></div>
+  <div class="messages" id="messages" role="status" aria-live="polite">Bereit.</div>
+  <details class="info"><summary>Hinweise zur Genauigkeit, swisstopo und Papierreliefs</summary>
+    <p><strong>Druckmassstab und swisstopo-Kartenlayout:</strong> Der Druckmassstab bestimmt die tatsächliche Kartenbreite und den nachmessbaren Abstand (immer im Massstab 1:x bei Druck mit 100 %). Das unabhängig wählbare Kartenlayout bestimmt die verwendete swisstopo-Serie (LK10, LK25, LK50, LK100, LK200, LK500, LK1000). Die Vorschau und der WMS-Druck verwenden den ausgewählten Layer, der Originaldruck die entsprechende Raster-Quelle. Beispielsweise kann LK25 bei 1:5'000 ausgedruckt werden: 1 cm entspricht 50 m; Schrift und Signaturen sind gegenüber der Original-LK25 fünfmal so gross, ohne dass neue Detailinformationen entstehen. Bei Automatisch bleibt die bisherige Layoutwahl erhalten.</p>
+    <p>Die Landeskarten-Vorschau verwendet WMS mit der festen Kartenserie; die Luftbildvorschau verwendet WMTS. Der Standarddruckexport verwendet dagegen die originalen Swiss Map Raster-GeoTIFFs (KREL) bzw. SWISSIMAGE-COGs, in 512-Pixel-Blöcken auf einer PDF-Seite im exakt gewählten Papierformat. Die Originalkarten haben bei ihrer jeweiligen Nennmassstäblichkeit 508 dpi. Bei abweichendem Druckmassstab kann die effektive Quellenauflösung davon abweichen. A0 mit 508 dpi bleibt rechen- und downloadintensiv, die PDF-Datei wird jedoch direkt gespeichert; der komplette Ausdruck wird nicht im Arbeitsspeicher gesammelt. Der alternative Kartendienst-Export besitzt keine garantierte 508-dpi-Quellenqualität.</p>
+    <p>Der Auswahlmodus verwendet die amtliche Polygongeometrie von swissBOUNDARIES3D (LV95). Vollfarbe innerhalb des Kantons bzw. der politischen Gemeinde, ausserhalb heller Graustufen; Löcher in den Grenzpolygonen werden berücksichtigt. Bei Gemeinden werden angrenzende Seen anhand amtlicher Seeflächen (BAFU/VECTOR25) und, soweit verfügbar, swissTLM3D-Geometrien zusätzlich farbig hervorgehoben. Die Polygone werden in separaten Durchgängen kombiniert, damit Überlappungen nicht fälschlich ausgegraut werden. Die VECTOR25-Seeflächen sind älter als die aktuelle swissTLM3D-Karte; für Drucke mit vermessungstechnischer Anforderung Seeumrisse prüfen. Die Maskierung wird in der Druckausgabe angewendet.</p>
+    <p>Im Höhenlinienmodus werden Höhenlinien aus swissALTI³D und nicht aus farbigen Kartenbildern abgeleitet. SVG und PDF sind Vektorausgaben; im ZIP liegt pro Höhenstufe eine eigene SVG-Datei. Optional erstellt das PDF-Büchlein ein erstes Blatt mit allen Höhenlinien und danach pro Höhe eine eigene, massstäbliche Vektorseite. Auf jedem Blatt wird der Relief-Rand eingezeichnet, auf den Folgeseiten nur zusätzlich die Höhenzahl. Randberührende Konturen können offen sein; sie sind keine automatisch geschlossenen CAD-Schnittpolygone. Für Schichtreliefs sind die Linien als Schnitt-/Sägeschablonen bestimmt.</p>
+    <p>Datenquelle: © swisstopo. GitHub Pages benötigt Internetzugang zu swisstopo und den externen JS-Bibliotheken. Die Hochauflösung verwendet HTTP-Range-Zugriffe auf COG-Dateien. Bei der ersten Nutzung die Dateigrösse und Druckmassstäblichkeit auf einem A4-Testausdruck verifizieren.</p>
+  </details>
+</section>
+</main>
+<footer>Schweizer Kartengenerator · EPSG:2056 · © swisstopo für Kartendaten · Eigenständige Browser-App</footer>
+</body>
+</html>
