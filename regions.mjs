@@ -108,7 +108,9 @@ function distPointSegment2(p,u,v){
   const t=ll?Math.max(0,Math.min(1,((p[0]-u[0])*dx+(p[1]-u[1])*dy)/ll)):0;
   const x=u[0]+t*dx,y=u[1]+t*dy;return (p[0]-x)**2+(p[1]-y)**2;
 }
+const segmentCache=new WeakMap();
 function geometrySegments(geom){
+  if(segmentCache.has(geom))return segmentCache.get(geom);
   const segments=[];
   for(const poly of geom.coordinates)for(const ring of poly){
     for(let i=0;i<ring.length-1;i++){
@@ -116,6 +118,7 @@ function geometrySegments(geom){
       segments.push({u,v,minE:Math.min(u[0],v[0]),maxE:Math.max(u[0],v[0]),minN:Math.min(u[1],v[1]),maxN:Math.max(u[1],v[1])});
     }
   }
+  segmentCache.set(geom,segments);
   return segments;
 }
 /** Overlap or near-contact, accelerated using a temporary segment grid. */
@@ -276,15 +279,30 @@ export function parseWaterIdentifyResults(data,regionGeom,layer){
   }
   return items;
 }
-function bboxTiles(b,maxSide=6500){
-  const pad=60,minE=b.minE-pad,maxE=b.maxE+pad,minN=b.minN-pad,maxN=b.maxN+pad;
-  const nx=Math.ceil((maxE-minE)/maxSide),ny=Math.ceil((maxN-minN)/maxSide);
-  if(nx*ny>60)throw new Error('Gemeinde zu gross für den Browser-Abruf der Seegeometrien.');
-  const tiles=[];
-  for(let y=0;y<ny;y++)for(let x=0;x<nx;x++)tiles.push({
-    minE:minE+(maxE-minE)*x/nx,maxE:minE+(maxE-minE)*(x+1)/nx,
-    minN:minN+(maxN-minN)*y/ny,maxN:minN+(maxN-minN)*(y+1)/ny
+/** Keep requests bounded for extensive communes such as Scuol. A spatial
+ * prefilter ignores tiles outside every polygon envelope (no false negatives).
+ * The grid is adapted instead of rejecting entire large municipalities. */
+export function bboxTilesForRegion(geom,maxSide=6500,maxTiles=60){
+  const b=geom.bounds,pad=60,minE=b.minE-pad,maxE=b.maxE+pad,minN=b.minN-pad,maxN=b.maxN+pad;
+  let side=maxSide,nx=Math.ceil((maxE-minE)/side),ny=Math.ceil((maxN-minN)/side);
+  while(nx*ny>maxTiles){
+    side*=1.2;
+    nx=Math.ceil((maxE-minE)/side);ny=Math.ceil((maxN-minN)/side);
+  }
+  const polygonBounds=geom.coordinates.map(poly=>{
+    let minE=Infinity,minN=Infinity,maxE=-Infinity,maxN=-Infinity;
+    for(const [e,n] of poly[0]){
+      minE=Math.min(minE,e);maxE=Math.max(maxE,e);
+      minN=Math.min(minN,n);maxN=Math.max(maxN,n);
+    }
+    return {minE,minN,maxE,maxN};
   });
+  const tiles=[];
+  for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){
+    const tile={minE:minE+(maxE-minE)*x/nx,maxE:minE+(maxE-minE)*(x+1)/nx,
+      minN:minN+(maxN-minN)*y/ny,maxN:minN+(maxN-minN)*(y+1)/ny};
+    if(polygonBounds.some(p=>boundsOverlap(p,tile,35)))tiles.push(tile);
+  }
   return tiles;
 }
 async function identifyWaterFeatures(layer,tile,signal){
@@ -300,7 +318,7 @@ async function identifyWaterFeatures(layer,tile,signal){
   for(let page=0;page<4;page++){
     if(signal?.aborted)throw new DOMException('Abgebrochen','AbortError');
     params.set('offset',String(page*200));
-    const data=await jsonRequest(`${API}MapServer/identify?${params}`,signal);
+    const data=await jsonRequest(`${API}MapServer/identify?${params}`,signal,12000);
     const batch=Array.isArray(data?.results)?data.results:[];
     results.push(...batch);
     if(batch.length<200)return results;
@@ -323,10 +341,29 @@ function dedupeLakes(items){
   }
   return result;
 }
-async function jsonRequest(url,signal){
-  const response=await fetch(url,{signal});
-  if(!response.ok)throw new Error(`swisstopo-API HTTP ${response.status}`);
-  return response.json();
+async function jsonRequest(url,signal,timeoutMs=0){
+  if(signal?.aborted)throw new DOMException('Abgebrochen','AbortError');
+  if(!timeoutMs){
+    const response=await fetch(url,{signal});
+    if(!response.ok)throw new Error(`swisstopo-API HTTP ${response.status}`);
+    return response.json();
+  }
+  const controller=new AbortController();
+  let timedOut=false;
+  const onAbort=()=>controller.abort();
+  signal?.addEventListener('abort',onAbort,{once:true});
+  if(signal?.aborted)controller.abort();
+  const timer=setTimeout(()=>{timedOut=true;controller.abort();},timeoutMs);
+  try{
+    const response=await fetch(url,{signal:controller.signal});
+    if(!response.ok)throw new Error(`swisstopo-API HTTP ${response.status}`);
+    return await response.json();
+  }catch(e){
+    if(timedOut&&!signal?.aborted)throw new Error(`swisstopo-API antwortet nicht innerhalb von ${timeoutMs/1000} s`);
+    throw e;
+  }finally{
+    clearTimeout(timer);signal?.removeEventListener('abort',onAbort);
+  }
 }
 export async function searchRegions(term,kind='gemeinde',signal){
   const q=clean(term);if(!q)return [];
@@ -355,27 +392,40 @@ export async function getRegionGeometry(id,kind='gemeinde',signal){
   const feature=data.feature||data.features?.[0]||data;
   return normalizeGeometry(feature.geometry);
 }
-/** Retrieve lake SURFACE polygons, not merely water/shoreline centrelines.
- * Split municipal bbox to avoid identify's 50-result default and use limit+offset.
- * Falls back to the other official layer when one service fails. */
-export async function getAdjacentLakeGeometry(regionGeom,signal){
-  const tiles=bboxTiles(regionGeom.bounds);
-  const candidates=[],warnings=[];
-  for(const layer of [LAKE_AREA_LAYER,WATER_LAYER]){
-    let hadSuccess=false;
-    // Sequential requests keep load bounded and behave better with public APIs.
-    for(const tile of tiles){
+/** Find lakes in the background. At most three simultaneous identify requests,
+ * timeout for each request, progress reporting and cancellation on a new choice.
+ * Missing lake data never blocks showing the already downloaded municipality. */
+export async function getAdjacentLakeGeometry(regionGeom,signal,{concurrency=3,onProgress=()=>{},maxDurationMs=45000}={}){
+  const tiles=bboxTilesForRegion(regionGeom);
+  const startedAt=Date.now();
+  const layers=[LAKE_AREA_LAYER,WATER_LAYER];
+  const tasks=layers.flatMap(layer=>tiles.map(tile=>({layer,tile})));
+  const candidates=[],warningCounts=new Map(),successCounts=new Map();
+  let next=0,done=0;
+  const report=()=>onProgress({completed:done,total:tasks.length,tiles:tiles.length,lakes:candidates.length});
+  report();
+  async function worker(){
+    while(true){
+      if(signal?.aborted)throw new DOMException('Abgebrochen','AbortError');
+      if(Date.now()-startedAt>maxDurationMs)return;
+      const task=tasks[next++];if(!task)return;
       try{
-        const hits=await identifyWaterFeatures(layer,tile,signal);
-        hadSuccess=true;
-        candidates.push(...parseWaterIdentifyResults({results:hits},regionGeom,layer));
+        const hits=await identifyWaterFeatures(task.layer,task.tile,signal);
+        if(signal?.aborted)throw new DOMException('Abgebrochen','AbortError');
+        successCounts.set(task.layer,(successCounts.get(task.layer)||0)+1);
+        candidates.push(...parseWaterIdentifyResults({results:hits},regionGeom,task.layer));
       }catch(e){
         if(signal?.aborted)throw e;
-        warnings.push(`${layer}: ${e.message}`);
-      }
+        const k=`${task.layer}: ${e.message}`;
+        warningCounts.set(k,(warningCounts.get(k)||0)+1);
+      }finally{done++;report();}
     }
-    if(!hadSuccess)warnings.push(`${layer}: keine Antwort`);
   }
+  await Promise.all(Array.from({length:Math.min(Math.max(1,Math.floor(concurrency)),3,tasks.length)},()=>worker()));
+  if(signal?.aborted)throw new DOMException('Abgebrochen','AbortError');
+  const warnings=[...warningCounts].map(([message,count])=>`${message}${count>1?` (${count} Teilabfragen)`:''}`);
+  if(done<tasks.length)warnings.push(`Seenprüfung aus Zeitgründen nach ${done}/${tasks.length} Teilabfragen beendet; weitere Seeflächen möglicherweise nicht erfasst`);
+  for(const layer of layers)if(!successCounts.get(layer))warnings.push(`${layer}: keine erfolgreiche Antwort`);
   const unique=dedupeLakes(candidates);
   if(!unique.length)return {geometry:null,geometries:[],lakes:[],warnings};
   return {
@@ -399,4 +449,34 @@ export function fitRegion(geom,innerW,innerH,pad=1.12){
   const b=geom.bounds;
   return {e:(b.minE+b.maxE)/2,n:(b.minN+b.maxN)/2,
     scale:Math.max(100,Math.min(2500000,Math.ceil(Math.max((b.maxE-b.minE)*1000/innerW,(b.maxN-b.minN)*1000/innerH)*pad/100)*100))};
+}
+
+/** Display-only simplification. Original polygons remain unchanged for printing.
+ * Ramer-Douglas-Peucker, preserving closure and ring orientation. */
+export function simplifyGeometryForPreview(geom,tolerance=3){
+  if(!geom||geom.points<2500)return geom;
+  const limit2=tolerance*tolerance;
+  function simplifyRing(ring){
+    const closed=closeLoop(ring),pts=closed.slice(0,-1);
+    if(pts.length<=8)return closed;
+    const keep=new Uint8Array(pts.length);keep[0]=keep[pts.length-1]=1;
+    const stack=[[0,pts.length-1]];
+    while(stack.length){
+      const [a,b]=stack.pop();if(b-a<2)continue;
+      let best=-1,bestD=limit2;
+      for(let i=a+1;i<b;i++){
+        const d=distPointSegment2(pts[i],pts[a],pts[b]);
+        if(d>bestD){bestD=d;best=i;}
+      }
+      if(best>=0){keep[best]=1;stack.push([a,best],[best,b]);}
+    }
+    const out=pts.filter((_,i)=>keep[i]);
+    // Minimum four distinct vertices; otherwise keep original.
+    if(out.length<4)return closed;
+    out.push([...out[0]]);return out;
+  }
+  try{
+    const raw={type:'MultiPolygon',coordinates:geom.coordinates.map(poly=>poly.map(simplifyRing))};
+    return normalizeGeometry(raw);
+  }catch{return geom;}
 }

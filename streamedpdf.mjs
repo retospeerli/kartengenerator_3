@@ -44,6 +44,60 @@ export class IncrementalA0Pdf {
     this.commands.push(`q ${num(pw)} 0 0 ${num(ph)} ${num(x)} ${num(y)} cm /${name} Do Q\n`);
     return id;
   }
+  async drawLineMm(x1Mm,y1Mm,x2Mm,y2Mm,{rgb=[45,61,84],widthPt=.32}={}){
+    if(this.closed||this.done)throw new Error('PDF ist bereits abgeschlossen.');
+    const [r,g,b]=rgb;
+    const x1=mmToPt(x1Mm), y1=this.h-mmToPt(y1Mm), x2=mmToPt(x2Mm), y2=this.h-mmToPt(y2Mm);
+    this.commands.push(`q ${num(widthPt)} w ${num(r/255)} ${num(g/255)} ${num(b/255)} RG ${num(x1)} ${num(y1)} m ${num(x2)} ${num(y2)} l S Q\n`);
+  }
+  async drawTextMm(text,xMm,yMm,{align='left',sizePt=8,rgb=[45,61,84]}={}){
+    if(this.closed||this.done)throw new Error('PDF ist bereits abgeschlossen.');
+    const [r,g,b]=rgb;
+    const safe=safeString(text);
+    const est=text.length*sizePt*0.56;
+    const xPt=mmToPt(xMm), yPt=this.h-mmToPt(yMm);
+    const tx=align==='center'?xPt-est/2:align==='right'?xPt-est:xPt;
+    this.commands.push(`BT /F1 ${num(sizePt)} Tf ${num(r/255)} ${num(g/255)} ${num(b/255)} rg 1 0 0 1 ${num(tx)} ${num(yPt)} Tm (${safe}) Tj ET\n`);
+  }
+
+  /** White out partial game cells as vector rectangles, without changing map scale. */
+  async fillRectMm(xMm,yMm,widthMm,heightMm,{rgb=[255,255,255]}={}){
+    if(this.closed||this.done)throw new Error('PDF bereits geschlossen.');
+    if(![xMm,yMm,widthMm,heightMm].every(Number.isFinite)||widthMm<0||heightMm<0)
+      throw new Error('Ungültiger Rechteckbereich.');
+    if(widthMm===0||heightMm===0)return;
+    const [r,g,b]=rgb;
+    const x=mmToPt(xMm),y=this.h-mmToPt(yMm+heightMm),w=mmToPt(widthMm),h=mmToPt(heightMm);
+    this.commands.push(`q ${num(r/255)} ${num(g/255)} ${num(b/255)} rg ${num(x)} ${num(y)} ${num(w)} ${num(h)} re f Q\n`);
+  }
+  async drawPolylineMm(points,{rgb=[255,0,0],widthMm=1,clip=null}={}){
+    if(this.closed||this.done)throw new Error('PDF bereits geschlossen.');
+    if(!Array.isArray(points)||points.length<2)return;
+    const [r,g,b]=rgb;
+    let command=`q ${num(mmToPt(widthMm))} w 1 J 1 j ${num(r/255)} ${num(g/255)} ${num(b/255)} RG `;
+    if(clip){const x=mmToPt(clip.margin),y=this.h-mmToPt(clip.margin+clip.innerH);
+      command+=`${num(x)} ${num(y)} ${num(mmToPt(clip.innerW))} ${num(mmToPt(clip.innerH))} re W n `;}
+    for(let i=0;i<points.length;i++){
+      const [xMm,yMm]=points[i],x=mmToPt(xMm),y=this.h-mmToPt(yMm);
+      if(!Number.isFinite(x)||!Number.isFinite(y))throw new Error('Ungültiger Linienpunkt.');
+      command+=`${num(x)} ${num(y)} ${i?'l':'m'} `;
+    }
+    this.commands.push(command+'S Q\n');
+  }
+  async drawCircleMm(xMm,yMm,radiusMm,{outlineRgb=[20,20,20],fillRgb=[255,255,255],widthMm=.7,clip=null}={}){
+    if(this.closed||this.done)throw new Error('PDF bereits geschlossen.');
+    const x=mmToPt(xMm),y=this.h-mmToPt(yMm),r=mmToPt(radiusMm),k=0.5522847498307936*r;
+    if(![x,y,r].every(Number.isFinite)||r<=0)throw new Error('Ungültige Spielfigur.');
+    const [rr,rg,rb]=outlineRgb,[fr,fg,fb]=fillRgb;
+    let cmd=`q ${num(mmToPt(widthMm))} w ${num(rr/255)} ${num(rg/255)} ${num(rb/255)} RG ${num(fr/255)} ${num(fg/255)} ${num(fb/255)} rg `;
+    if(clip){const cx=mmToPt(clip.margin),cy=this.h-mmToPt(clip.margin+clip.innerH);
+      cmd+=`${num(cx)} ${num(cy)} ${num(mmToPt(clip.innerW))} ${num(mmToPt(clip.innerH))} re W n `;}
+    cmd+=`${num(x+r)} ${num(y)} m ${num(x+r)} ${num(y+k)} ${num(x+k)} ${num(y+r)} ${num(x)} ${num(y+r)} c `;
+    cmd+=`${num(x-k)} ${num(y+r)} ${num(x-r)} ${num(y+k)} ${num(x-r)} ${num(y)} c `;
+    cmd+=`${num(x-r)} ${num(y-k)} ${num(x-k)} ${num(y-r)} ${num(x)} ${num(y-r)} c `;
+    cmd+=`${num(x+k)} ${num(y-r)} ${num(x+r)} ${num(y-k)} ${num(x+r)} ${num(y)} c B Q\n`;
+    this.commands.push(cmd);
+  }
   async imageCanvas(canvas,box,{quality=.97}={}){
     if(typeof canvas?.toBlob!=='function')throw new Error('Browser unterstützt den JPEG-Export nicht.');
     const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('JPEG-Konvertierung fehlgeschlagen.')),'image/jpeg',quality));

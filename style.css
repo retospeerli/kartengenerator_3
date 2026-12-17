@@ -8,3 +8,52 @@
 
 /* Optionale Büchlein-Ausgabe im Höhenlinienmodus */
 .contour-book-option{margin-top:18px!important;color:#33465f;font-weight:650;align-items:flex-start}.contour-book-option input{margin-top:2px}
+
+.inline-hint{align-self:end;font-size:11.5px;line-height:1.55;color:#8996a7;padding-bottom:2px}
+
+/* v3.6: Existing controls as collapsible, accessible accordion panels. */
+.settings-panel{border-bottom:1px solid #edf0f5;background:#fff}
+.settings-panel:last-child{border-bottom:none}
+.settings-panel summary{padding:19px 21px;list-style:none;cursor:pointer;display:flex;align-items:center;user-select:none}
+.settings-panel summary::-webkit-details-marker{display:none}
+.settings-panel summary h2{margin:0;flex:1}
+.settings-panel summary::after{content:'▾';font-size:15px;color:#72849e;transition:transform .15s ease}
+.settings-panel:not([open]) summary::after{transform:rotate(-90deg)}
+.settings-panel .settings-panel-body{padding:0 21px 20px}
+.tool-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.draw-tool{padding:10px 7px;border:1px solid #cfdae8;background:#fff;color:#39506b;border-radius:7px;font-weight:650;font-size:12px}
+.draw-tool.active{background:#1768b7;color:#fff;border-color:#1768b7}
+.color-palette{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:5px;margin-top:8px}
+.color-palette button{height:28px;border:2px solid #e1e5eb;background:var(--swatch);border-radius:6px}
+.color-palette button.chosen{border:3px solid #151e2a;box-shadow:0 0 0 2px #fff inset}
+.draw-status{min-height:46px;color:#455c78!important}
+.drawing-items{max-height:160px;overflow:auto;margin-top:8px;display:grid;gap:5px}
+.drawing-item{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#f6f8fb;border-radius:6px;padding:5px 8px;font-size:11px;color:#47536c}
+.drawing-item button{font-size:11px;background:#fff;border:1px solid #cbd6e4;padding:4px 7px;border-radius:5px;color:#40506c}
+.compact-upload{margin-top:12px;padding:8px;font-weight:650;text-align:center}
+.compact-upload input{padding:4px 0;font-size:10px}
+.sheet.tool-route canvas,.sheet.tool-circle canvas,.sheet.tool-erase canvas{cursor:crosshair}
+.inline-hint{font-size:11.5px;line-height:1.55;color:#8996a7;align-self:center}
+
+/* 3.8: full-height workspace, independent scrollable accordion, real viewport-only zoom */
+html,body{min-height:100%;}
+.shell{max-width:none;width:100%;display:grid;grid-template-columns:minmax(310px,345px) minmax(0,1fr);gap:14px;padding:12px 16px;align-items:start}
+.settings{position:sticky;top:10px;max-height:calc(100dvh - 24px);overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;align-self:start}
+.settings-panel summary{min-height:54px;padding:13px 16px}
+.settings-panel .settings-panel-body{padding:0 15px 16px}
+.workspace{display:flex;flex-direction:column;min-width:0;min-height:calc(100dvh - 105px);height:calc(100dvh - 105px)}
+.workspace-head{flex:0 0 auto;margin:2px 1px 8px}
+.workspace-head h1{font-size:19px}
+.workspace-head p{font-size:12px}
+.view-state{flex:0 0 auto;font-size:11.5px;color:#64758c;margin:0 3px 7px;min-height:16px}
+.paper-stage{flex:1 1 auto;height:auto;min-height:0;padding:9px;position:relative}
+.sheet{flex:0 0 auto;overflow:hidden}
+.sheet canvas{transform-origin:0 0;will-change:transform;touch-action:none}
+.status-row{padding:8px 3px;flex:0 0 auto}
+.messages{padding:8px 12px;margin-top:6px;min-height:29px;flex:0 0 auto}
+.info{margin:8px 1px;flex:0 0 auto}
+.toolbar{flex-wrap:wrap;justify-content:flex-end}
+.toolbar button{white-space:nowrap;padding:7px 10px}
+.toolbar #lockMap[aria-pressed="true"]{background:#e5f2ff;border-color:#1772c8;color:#115da5;font-weight:750}
+@media(max-width:950px){.shell{grid-template-columns:1fr}.settings{position:relative;max-height:none;overflow:visible;display:block}.settings section{border-right:none}.workspace{height:calc(100dvh - 105px);min-height:480px}.paper-stage{height:auto;min-height:0}}
+@media(max-width:600px){.workspace{height:calc(100dvh - 95px);min-height:390px}.workspace-head{align-items:flex-start}.paper-stage{height:auto;min-height:0}.toolbar{max-width:185px}.settings{display:block}.shell{padding:7px}.view-state{font-size:10px}}

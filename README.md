@@ -1,3 +1,74 @@
+# Schweizer Kartengenerator v3.7 – vollständige Spielfeldkacheln
+
+**Update des vollständigen v3.6-Projekts für GitHub Pages.** Alle bestehenden Einstellungen, Datenquellen, Druckmassstäbe, Kartentypen, Gemeinde-/Kantonsmasken, Höhenlinien, Büchlein und bisherigen Exporte bleiben im Projekt enthalten.
+
+
+## Neu in v3.7: Angeschnittene Spielfeldkacheln entfernen
+
+- Unter **Koordinaten** die Checkbox **«Spielfeld: angeschnittene Randkacheln entfernen»** aktivieren. Das Buchstaben-Zahlen-Netz wird automatisch eingeschaltet.
+- Das Programm rundet die Koordinatengrenzen zum nächsten vollständigen Viereck des offiziellen **LV95-Rasters** nach innen. Alle Randbereiche mit angeschnittenen Rasterfeldern werden auf der Karte **weiss** ausgeblendet.
+- Beschriftung beginnt erneut mit **A / 1** am oberen linken vollständig sichtbaren Feld. Bei vielen Spalten folgen AA, AB usw.
+- Papierformat, gedruckter Massstab, Kartenlage, Linien- und Wegkoordinaten bleiben unverändert.
+- Funktion ist in **Kartenvorschau, WMS/WMTS- und Original-PDF, SWISSIMAGE-Streaming-PDF, Höhenlinien-Gesamt-PDF und Höhenlinien-Gesamt-SVG** enthalten. Im Graukarton-Büchlein und bei einzelnen Höhenstufen-Schnitt-SVGs wird das Spielfeld absichtlich nicht hinzugefügt.
+- Keine vollständige Kachel vorhanden: In der Vorschau erscheint eine Warnung. Der PDF-Export bricht mit einer verständlichen Meldung ab, statt eine leere oder falsche Karte zu exportieren.
+- Wird die Option deaktiviert, sind alle Randfelder wieder sichtbar.
+
+## Installation
+
+1. ZIP entpacken, **den Inhalt des Projektordners** in das Stammverzeichnis des bestehenden GitHub-Pages-Repositorys hochladen und die bisherigen Dateien überschreiben.
+2. `.nojekyll`, sämtliche `.mjs`, `app.js`, `index.html`, `style.css` und die weiteren Dateien gemeinsam übernehmen.
+3. Nach der Veröffentlichung im Browser mit **Strg + F5** neu laden (App-Version 3.7).
+4. Die App arbeitet weiterhin browserbasiert ohne eigenen Server. Die Karten- und Routing-Anfragen erfordern Internet.
+
+## Neu: einklappbare Einstellungsmodule
+
+Die Seitenleiste enthält die bisherigen Einstellbereiche als auf-/zuklappbare Menüs. Neue Gruppen:
+- **Koordinaten:** Optionales Schiffe-versenken-Netz entlang der amtlichen LV95-Koordinaten. Horizontal **A–Z, AA, AB …**, vertikal **1, 2, 3 …**. Abstand in 100-m-Schritten.
+- **Spielfelder:** Zeichenwerkzeuge und Routen.
+
+## Neu: Spielfeld zeichnen
+
+- **Karte bewegen:** Kartenfenster wie gewohnt mit der Maus verschieben und mit dem Mausrad zoomen.
+- **Weg zeichnen:** Verkehrsmittel auswählen, einmal Startpunkt anklicken, danach nächstes Ziel. Jeder weitere Klick fügt eine Etappe entlang des tatsächlichen gerouteten Verkehrsnetzes hinzu. **Esc** oder Wechsel des Werkzeugs beendet die Route. Wechsel von Farbe/Verkehrsmittel beginnt eine neue Route. Fehlende Netze **nicht** durch erfundene Geraden ersetzen.
+- **Spielfigur:** Klick erzeugt einen **weiss gefüllten Kreis mit schwarzer Kontur und exakt 12 mm Durchmesser**. Diese Grösse ist unabhängig von Kartenmassstab und Druckformat.
+- **Löschen:** Auf eine Route klicken, um **alle Etappen dieser Route** zu entfernen. Kreise sind separat löschbar. Für routenweises Löschen gibt es zusätzlich Buttons in der Liste.
+- **Rückgängig**, **alles löschen**, **Spielfeld speichern (JSON)** und **Spielfeld laden (JSON)**. Zeichnungen werden ausserdem lokal im Browser gespeichert; Daten verbleiben dort bis zum manuellen Entfernen.
+- **Linienfarben:** Gelb, Grün, Rot, Blau, Hellblau, Hellgrün, Rosa, Violett, Orange.
+- Linien und Spielfiguren werden anhand von **LV95-Koordinaten** gespeichert und beim Verschieben / Ändern des Kartenmassstabs korrekt neu positioniert. Die Spielfiguren behalten ihren Druckdurchmesser.
+- Zeichnungen erscheinen in Karten-Vorschau, WMS-/WMTS-Druck-PDF, Original-COG-Druck-PDF, SWISSIMAGE-Streaming-PDF sowie im Gesamt-Höhenlinien-SVG und im Standard-Höhenlinien-PDF. Einzelne Schneidvorlagen für das Höhenlinien-Büchlein bleiben bewusst unverändert.
+
+## Routing-Daten, Genauigkeit und Grenzen
+
+**Es handelt sich nicht um einen amtlichen Schweizer Routenplaner.** Die Hintergrundkarten stammen von **swisstopo**, die Netzgeometrie für Wege dagegen aus **OpenStreetMap**. Ein OSM-Weg kann geringfügig von der Darstellung der swisstopo-Karte abweichen. Eine geometrische 1:1-Deckungsgarantie zur Landeskarte ist deshalb nicht möglich.
+
+- **Auto:** öffentlich erreichbarer Valhalla-Router (OSM), Profil `auto`, entfernungsoptimierte Wegsuche. Fusswege/Autobahnverbote werden nach den OSM-Zugangsregeln beurteilt.
+- **Zu Fuss:** Valhalla-Profil `pedestrian` mit entfernungsbasierter Suche. Waldwege, Forststrassen und Wanderpfade können berücksichtigt werden, soweit in OSM kartiert und zugelassen.
+- **Bahn:** OSM-Gleislinien und Bahnhofsknoten aus der Overpass API, dann eine kürzeste Verbindung **auf dem verbundenen Gleisgraphen**. Kein Fahrplan-Routing und keine Garantie, dass jedes Gleis Personenverkehr erlaubt. Klicks in Bahnhofsnähe erforderlich.
+- **Schiff:** OSM-Fährlinien und Fährterminals aus Overpass. **Nur tatsächlich kartierte und verbundene Fährlinien**. Viele Kursschiffe und freie Schifffahrtsrouten sind nicht als durchgehende Ferry-Relation erfasst; in diesem Fall erscheint eine Fehlermeldung und es wird **keine Gerade** gezeichnet.
+- Die Routing-Dienste sind **öffentliche, möglicherweise gedrosselte Demo-APIs**. Bei hoher Klassenlast, Ausfällen, CORS-Problemen, Abdeckungslücken oder blockierten Netzwerken kann das Routing fehlschlagen. Ohne eigenen API-Zugang/Backend kann keine dauerhafte Verfügbarkeit zugesichert werden.
+- Die Valhalla-Option `shortest: true` optimiert nach Distanz (quasi-kürzester Weg; je nach Hierarchie nicht zwingend global mathematisch optimal). Bahn/Schiff verwenden Dijkstra auf dem jeweils abgerufenen OSM-Teilgraphen; ist ein Teilgraph unvollständig, kann die Ausgabe scheitern oder nicht das globale Optimum enthalten.
+- *Daten-/Quellenhinweis:* © swisstopo (Kartendaten); © OpenStreetMap-Mitwirkende (Wegenetz). Valhalla-Demo: FOSSGIS e.V. / openstreetmap.de. Einhaltung von OSM-Attribution und fair-use-Raten ist Voraussetzung.
+
+**Routing-Quellen:**
+- https://valhalla.github.io/valhalla/api/route/api-reference/
+- https://valhalla.github.io/valhalla/start/introduction/
+- https://dev.overpass-api.de/
+- https://www.openstreetmap.org/copyright
+
+## Tests und Qualität
+
+Automatisierte Node-Tests im Ordner `tests/` ausführen mit:
+
+```bash
+node --test tests/*.test.mjs
+```
+
+Geprüft: alte Kernfunktionen, LV95/WGS84-Umrechnung, neun Farben, SVG-Geometrie, 12-mm-Spielfigur, Netz-Graph und keine Ersatzgeraden. Ein PDF-Render-Test der Streaming-Vektorgrafiken bestätigte die Kreismasse **12,0 × 12,0 mm**. Der interaktive Browsertest konnte in der Ausführungsumgebung wegen einer administrativen Browser-Sperre nicht abgeschlossen werden; die tatsächlichen API-Anfragen an den Live-Demo-Server wurden ebenfalls nicht durchgehend getestet.
+
+---
+
+## Archiv: bisherige Dokumentation (v3.5 und ältere Funktionen)
+
 # Schweizer Kartengenerator – Version 3.3
 
 Statische Webanwendung für **GitHub Pages**, ohne Backend, von Reto Speerli. Drei Betriebsarten: Landeskarte, SWISSIMAGE-Luftbild, Höhenlinien für Graukarton-Schichtreliefs. Zusätzliche Farbmaske für **politische Gemeinden oder Kantone**.
@@ -186,3 +257,26 @@ Neben DIN A5 bis A0 steht in der Papierauswahl neu **Benutzerdefiniert** zur Ver
 - Für Beispiel LK25 / Druck 1:5’000 bleiben Karte, Signaturen und Beschriftungen der LK25 erhalten; sie werden gegenüber dem Original fünfmal so gross. Originalquellen gewinnen dabei keine zusätzlichen Details.
 - Beide Druckwege (WMS und Original-COG) sowie die Vorschau verwenden die gleiche gewählte Kartenserie; Massstab und LV95-Umrechnung bleiben davon unabhängig.
 - Luftbilder, Reliefhöhenlinien, Kartonbüchlein und Gebietsmasken bleiben unverändert.
+
+
+## Version 3.8 – Kartenvorschau und gesperrter Bearbeitungsmodus
+
+- Die Kartenvorschau nutzt die verfügbare Bildschirmhöhe. Die Seitenleiste ist separat scrollbar.
+- Alle Menüs sind einzeln einklappbar (Accordion); geschlossene Menüs verändern keine gespeicherten Einstellungen.
+- Im Toolbar kann der Kartenausschnitt gesperrt/entsperrt werden. Der Spielfelder-Editor aktiviert die Sperre automatisch.
+- Mausrad, +/− und 100 % steuern ausschliesslich den visuellen Ansichtszoom. LV95-Zentrum, Massstab, Papierformat und PDF bleiben unverändert.
+- Im gesperrten Modus verschiebt „Karte bewegen“ nur die Bildschirmansicht. Die geografische Position bleibt fix.
+- Zeichenwerkzeuge lesen dank browserseitiger Transformation weiterhin korrekte LV95-Koordinaten.
+- Zum Ändern des geografischen Kartenausschnitts zuerst „Karte gesperrt“ anklicken, dann Menü „Kartenausschnitt“ öffnen.
+
+## Version 3.9 – Grosse Gemeinden (z. B. Scuol)
+
+- Die amtliche Gemeindegrenze wird **sofort nach deren Abruf** auf der Karte aktiviert.
+- Angrenzende Seeflächen werden **asynchron im Hintergrund** geprüft. Die Suche blockiert die Gemeindewahl nicht mehr; der Status zeigt den Fortschritt.
+- Höchstens **drei** gleichzeitige See-Anfragen. Pro Teilabfrage gilt ein Timeout von 12 Sekunden, die gesamte Seenprüfung ist auf ca. 45 Sekunden plus laufende Anfragen begrenzt. Bei Fehlern bleibt die Gemeindegrenze nutzbar, fehlende Seen werden nicht erfunden.
+- Die Rasterung der Suche wird bei flächenmässig grossen Gemeinden angepasst, statt wegen mehr als 60 Teilgebieten grundsätzlich abzubrechen. Offensichtlich leere Teilflächen werden übersprungen.
+- Beim Wechsel zu einer anderen Gemeinde oder beim Löschen einer Auswahl werden alte Abfragen abgebrochen; veraltete Antworten überschreiben keine neue Auswahl.
+- Für die Vorschau wird eine vereinfachte Geometrie erstellt. Die Originalgrenze bleibt unverändert und wird für PDF-Exporte weiterhin mit ihrer vollen Genauigkeit verwendet.
+- Alle bisherigen Karten-, Spielfeld-, Höhenlinien- und Druckfunktionen bleiben erhalten.
+
+**Hinweis:** Während «Seen werden im Hintergrund geprüft» angezeigt wird, stellt die Karte die Gemeindegrenze bereits korrekt dar; für einen Export mit vollständig farbig markierten angrenzenden Seen sollte der Abschluss der Seenprüfung abgewartet werden.

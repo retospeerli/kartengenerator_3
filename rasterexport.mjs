@@ -65,7 +65,7 @@ export function colourizeBlock(raw,w,h,region,l,total,x0,y0,mode){
   return out;
 }
 /** Open TIFFs by Range requests, then draw and embed one page at 508 dpi in 512x512 chunks. */
-export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,onProgress=()=>{},freshPdf,addAttribution,maxSources=12000,streamPdf=null}={}){
+export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,onProgress=()=>{},freshPdf,addAttribution,drawPdfOverlay=null,drawStreamOverlay=null,maxSources=12000,streamPdf=null}={}){
   if(!globalThis.GeoTIFF?.fromUrl)throw new Error('GeoTIFF.js nicht geladen. Internet/CDN prüfen.');
   if(!streamPdf&&!globalThis.jspdf?.jsPDF)throw new Error('PDF-Bibliothek nicht geladen.');
   const total=printPixels(l);
@@ -193,7 +193,8 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
         await new Promise(resolve=>setTimeout(resolve,0));
       }
     }
-    if(!streamPdf)addAttribution(pdf,l);
+    if(streamPdf&&drawStreamOverlay)await drawStreamOverlay(streamPdf,l);
+    if(!streamPdf){if(drawPdfOverlay)drawPdfOverlay(pdf,l);addAttribution(pdf,l);}
     return {pdf,product,nativeDpi,blocks:total.blocks};
   }finally{for(const entry of [...opened,...active.values()])try{entry.tif.close?.();}catch{}}
 }

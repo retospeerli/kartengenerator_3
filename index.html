@@ -10,25 +10,25 @@
 <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/geotiff@2.1.4-beta.1/dist-browser/geotiff.js"></script>
-<script type="module" src="./app.js?v=3.3"></script>
+<script type="module" src="./app.js?v=3.9"></script>
 </head>
 <body>
-<header class="topbar"><div class="brand"><span class="mark">CH</span><div><strong>Schweizer Kartengenerator</strong><small>Landeskarten · Luftbilder · Kartonreliefs</small></div></div><span class="version">Version 3.3 · GitHub Pages</span></header>
+<header class="topbar"><div class="brand"><span class="mark">CH</span><div><strong>Schweizer Kartengenerator</strong><small>Landeskarten · Luftbilder · Kartonreliefs</small></div></div><span class="version">Version 3.9 · GitHub Pages</span></header>
 <main class="shell">
 <aside class="settings">
-  <section><h2><span class="step">1</span> Kartentyp</h2>
+  <details class="settings-panel"><summary><h2><span class="step">1</span> Kartentyp</h2></summary><div class="settings-panel-body">
     <div class="mode-grid" id="modeGrid" role="group" aria-label="Kartentyp">
       <button class="mode active" data-mode="karte">Landeskarte</button><button class="mode" data-mode="luftbild">Luftbild</button><button class="mode" data-mode="grau">Karte grau</button><button class="mode" data-mode="kontur">Höhenlinien</button>
     </div>
-  </section>
-  <section><h2><span class="step">2</span> Kartenausschnitt</h2>
+  </div></details>
+  <details class="settings-panel" open><summary><h2><span class="step">2</span> Kartenausschnitt</h2></summary><div class="settings-panel-body">
     <label for="searchText">Ort, Adresse oder Berg</label>
     <div class="horizontal"><input id="searchText" placeholder="z. B. Wädenswil, Matterhorn"><button id="findPlace" class="secondary">Suchen</button></div>
     <div id="searchResults" class="search-results" hidden></div>
     <div class="two"><label>Ost (LV95)<input id="east" type="number" step="1" value="2693000"></label><label>Nord (LV95)<input id="north" type="number" step="1" value="1231000"></label></div>
-    <p class="hint">Vorschau verschieben: mit der Maus ziehen oder mit dem Finger wischen.</p>
-  </section>
-  <section id="regionSection"><h2><span class="step">3</span> Gebiet farbig hervorheben</h2>
+    <p class="hint">Kartenausschnitt hier festlegen, danach das Menü schliessen und die Karte sperren. Beim Zeichnen bleibt das Druckgebiet unverändert.</p><button id="resetGeography" type="button" class="secondary full">Kartenzentrum Wädenswil</button>
+  </div></details>
+  <details class="settings-panel" id="regionSection"><summary><h2><span class="step">3</span> Gebiet farbig hervorheben</h2></summary><div class="settings-panel-body">
     <label>Auswahl<select id="regionType"><option value="none" selected>Keine Hervorhebung – alles farbig</option><option value="gemeinde">Politische Gemeinde</option><option value="kanton">Kanton</option></select></label>
     <div id="municipalityArea" hidden>
       <label>Gemeindename<input id="municipalitySearch" placeholder="z. B. Wädenswil, Unterägeri"></label>
@@ -39,8 +39,8 @@
     <label class="checkline"><input id="fitRegion" type="checkbox" checked> Ausgewähltes Gebiet auf der Karte einpassen</label>
     <p id="regionStatus" class="hint">Innerhalb vollfarbig, ausserhalb heller grau. Bei Gemeinden werden angrenzende Seen vollständig farbig hervorgehoben (auch bei Grenzverläufen im See). Grundlage: amtliche swissBOUNDARIES3D-Grenzen und swissTLM3D-Gewässer.</p>
     <button id="clearRegion" class="secondary full" hidden>Auswahl entfernen</button>
-  </section>
-  <section><h2><span class="step">4</span> Format und Massstab</h2>
+  </div></details>
+  <details class="settings-panel"><summary><h2><span class="step">4</span> Format und Massstab</h2></summary><div class="settings-panel-body">
     <div class="two"><label>Papierformat<select id="paper"><option>A5</option><option selected>A4</option><option>A3</option><option>A2</option><option>A1</option><option>A0</option><option value="Benutzerdefiniert">Benutzerdefiniert</option></select></label>
       <label id="orientationField">Ausrichtung<select id="orientation"><option value="quer" selected>Querformat</option><option value="hoch">Hochformat</option></select></label></div>
     <div id="customPaperArea" hidden>
@@ -56,8 +56,47 @@
     <p class="hint">Beispiel: LK25 als Kartenlayout und 1:5'000 als Druckmassstab. Beim Druck bleibt 1 cm = 50 m; die Signaturen werden gegenüber LK25 fünffach vergrössert.</p>
     <p class="hint" id="cartographyInfo" aria-live="polite">Landeskarte 1:25'000 · Druck 1:25'000.</p>
     <div class="two"><label>Rand in mm<input id="margin" type="number" min="0" max="50" step="1" value="5"></label><label>Druckauflösung<select id="dpi"><option>300</option><option>400</option><option selected>508</option><option>600</option></select></label></div>
-  </section>
-  <section id="contourSettings" hidden><h2><span class="step">5</span> Höhenlinien für Graukarton</h2>
+  </div></details>
+  <details class="settings-panel"><summary><h2><span class="step">4b</span> Koordinaten</h2></summary><div class="settings-panel-body">
+    <label class="checkline"><input id="gameGridEnabled" type="checkbox"> Buchstaben-Zahlen-Netz über die Karte legen</label>
+    <div class="two"><label>Netzdichte / Rasterweite (m)<input id="gameGridStep" type="number" min="100" step="100" value="500"></label><div class="inline-hint">Am amtlichen LV95-Koordinatennetz ausgerichtet. Oben/unten Spalten A–Z, AA, AB …; links/rechts Zeilen 1, 2, 3 …</div></div>
+    <label class="checkline"><input id="gameGridFullCells" type="checkbox"> Spielfeld: angeschnittene Randkacheln entfernen (nur vollständige Felder)</label>
+    <p class="hint" id="gameGridInfo" aria-live="polite">Bei Aktivierung werden Randfelder, die keine ganzen Rasterquadrate bilden, weiss ausgeblendet. Massstab und LV95-Ausrichtung bleiben erhalten.</p>
+  </div></details>
+
+  <details class="settings-panel" id="spielSection"><summary><h2><span class="step">5</span> Spielfelder</h2></summary><div class="settings-panel-body">
+    <div class="tool-grid" role="group" aria-label="Zeichenwerkzeug">
+      <button type="button" class="draw-tool active" data-drawtool="move">Karte bewegen</button>
+      <button type="button" class="draw-tool" data-drawtool="route">Weg zeichnen</button>
+      <button type="button" class="draw-tool" data-drawtool="circle">Spielfigur (12 mm)</button>
+      <button type="button" class="draw-tool" data-drawtool="erase">Löschen</button>
+    </div>
+    <label for="transportMode">Verkehrsmittel (für Wege)</label>
+    <select id="transportMode">
+      <option value="pedestrian">Zu Fuss – Wege, Wald-/Forststrassen</option>
+      <option value="auto">Auto – befahrbare Strassen, Autobahnen</option>
+      <option value="rail">Bahn – von Bahnhof zu Bahnhof</option>
+      <option value="boat">Schiff – zwischen Anlegestellen</option>
+    </select>
+    <label>Linienfarbe</label>
+    <div id="drawingColors" class="color-palette" role="group" aria-label="Linienfarbe">
+      <button type="button" data-color="gelb" style="--swatch:#f0cd14" aria-label="Gelb" title="Gelb"></button>
+      <button type="button" data-color="gruen" style="--swatch:#0c8f48" aria-label="Grün" title="Grün"></button>
+      <button type="button" data-color="rot" style="--swatch:#df313b" aria-label="Rot" title="Rot" class="chosen"></button>
+      <button type="button" data-color="blau" style="--swatch:#236bc5" aria-label="Blau" title="Blau"></button>
+      <button type="button" data-color="hellblau" style="--swatch:#43c0ed" aria-label="Hellblau" title="Hellblau"></button>
+      <button type="button" data-color="hellgruen" style="--swatch:#7cd442" aria-label="Hellgrün" title="Hellgrün"></button>
+      <button type="button" data-color="rosa" style="--swatch:#ed76a6" aria-label="Rosa" title="Rosa"></button>
+      <button type="button" data-color="violett" style="--swatch:#8d4bc6" aria-label="Violett" title="Violett"></button>
+      <button type="button" data-color="orange" style="--swatch:#ef8a1c" aria-label="Orange" title="Orange"></button>
+    </div>
+    <p id="drawingStatus" class="hint draw-status" aria-live="polite">Werkzeug wählen: Weg zeichnen (Start und Zwischenziele klicken), Spielfigur setzen oder eine ganze Route löschen. Esc beendet das Zeichnen. Mit Umschalt + Ziehen verschiebst du die Ansicht, ohne die Route zu beenden.</p>
+    <div id="drawingItems" class="drawing-items" aria-label="Erstellte Spielfelder"></div>
+    <div class="two"><button id="drawingUndo" class="secondary full" type="button">Letzten Schritt zurück</button><button id="drawingClear" class="secondary full" type="button">Alles löschen</button></div>
+    <div class="two"><button id="drawingExport" class="secondary full" type="button">Spielfeld speichern</button><label class="upload compact-upload">Spielfeld laden<input id="drawingImport" type="file" accept="application/json,.json"></label></div>
+    <p class="hint">Auto/Fuss: kürzester zulässiger Weg (OSM / Valhalla). Bahn: kartierte Gleise, Schiff: kartierte Fährlinien (OSM / Overpass). Keine Ersatzgeraden. Schiffe benötigen verknüpfte Routen und Anlegestellen. Das OSM-Netz kann von swisstopo abweichen. Internet erforderlich. Linien bleiben an LV95-Koordinaten; Spielfiguren sind im Druck immer 12 mm gross.</p>
+  </div></details>
+  <details class="settings-panel" id="contourSettings" hidden open><summary><h2><span class="step">6</span> Höhenlinien für Graukarton</h2></summary><div class="settings-panel-body">
     <div class="two"><label>Äquidistanz (m)<input id="interval" type="number" min="1" max="1000" step="1" value="20"></label>
       <label>Rasterprobe (m)<select id="sampling"><option>2</option><option>5</option><option selected>10</option><option>20</option><option>50</option></select></label></div>
     <div class="two"><label>Linienstärke (mm)<input id="stroke" type="number" min="0.05" max="1" step="0.01" value="0.16"></label>
@@ -69,8 +108,8 @@
     <p class="hint">Optional: Erstes Blatt mit allen Höhenlinien, danach eine Höhenstufe pro Seite. Jede Seite enthält den Relief-Rand, jede Einzelseite zusätzlich die Höhenzahl. Keine weiteren Beschriftungen. Ohne Häkchen bleibt das Gesamt-PDF unverändert.</p>
     <button id="makeContours" class="primary full">Höhenlinien berechnen</button>
     <div id="contourExports" class="export-extras" hidden><button id="svgAll" class="secondary">SVG gesamt</button><button id="zipLevels" class="secondary">SVG-Stufen als ZIP</button></div>
-  </section>
-  <section><h2><span class="step">↧</span> Export</h2>
+  </div></details>
+  <details class="settings-panel"><summary><h2><span class="step">↧</span> Export</h2></summary><div class="settings-panel-body">
     <div id="rasterExportOptions">
       <label>Rasterquelle für PDF<select id="exportSource"><option selected value="original">Original-Swiss-Map-Raster / SWISSIMAGE (COG)</option><option value="wmts">Kartendienst (schnell, weniger Detail)</option></select></label>
       <label class="upload">Optional: eigene Original-GeoTIFFs in LV95
@@ -81,10 +120,11 @@
     <div id="quality" class="quality">Die Auflösung wird berechnet …</div>
     <p class="hint">Im Druckdialog zwingend <strong>100 % / tatsächliche Grösse</strong> wählen. Kein «An Seite anpassen».</p>
     <button id="cancel" class="secondary full" hidden>Vorgang abbrechen</button>
-  </section>
+  </div></details>
 </aside>
 <section class="workspace">
-  <div class="workspace-head"><div><h1>Kartenvorschau</h1><p>Die weisse Seite entspricht deinem gewählten Papierformat.</p></div><div class="toolbar"><button id="zoomIn" aria-label="Kleinerer Massstab / Hineinzoomen">+</button><button id="zoomOut" aria-label="Grösserer Ausschnitt / Herauszoomen">−</button><button id="resetCenter">Wädenswil</button></div></div>
+  <div class="workspace-head"><div><h1>Kartenvorschau</h1><p>Der Druckausschnitt bleibt beim Ansichtszoom unverändert. Zum Zeichnen die Karte sperren.</p></div><div class="toolbar"><button id="lockMap" type="button" aria-pressed="false" title="Kartenausschnitt und Druckmassstab fixieren">Karte sperren</button><button id="zoomIn" type="button" title="Nur die Bildschirmansicht vergrössern">+</button><button id="zoomOut" type="button" title="Nur die Bildschirmansicht verkleinern">−</button><button id="resetCenter" type="button" title="Bildschirmzoom und Verschiebung zurücksetzen">100 %</button></div></div>
+  <div class="view-state" id="viewState" aria-live="polite">Kartenausschnitt bearbeitbar · Bildschirmansicht 100 %</div>
   <div class="paper-stage"><div id="sheet" class="sheet"><canvas id="preview" aria-label="Interaktive Karten- und Druckvorschau"></canvas><div class="map-credit">© swisstopo</div></div></div>
   <div class="status-row"><div><strong id="extentText">–</strong><small id="detailText">LV95 · EPSG:2056</small></div><div><strong id="paperText">–</strong><small id="tileText">–</small></div></div>
   <div class="messages" id="messages" role="status" aria-live="polite">Bereit.</div>
