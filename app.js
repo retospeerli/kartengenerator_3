@@ -13,6 +13,8 @@ import {calculateRoute} from './routing.mjs?v=3.10';
 import {SPIELFARBEN,TRANSPORT,safeDrawing,drawingCount,drawingLength,drawGameDrawingCanvas,drawGameDrawingPdf,drawGameDrawingStreaming,findDrawingAt,drawingGridSvg} from './spiel.mjs?v=3.10';
 
 const $=id=>document.getElementById(id);
+// Toleriert gemischte HTML/JS-Versionen während des GitHub-Pages-Updates.
+const allowOrthoGaps=()=>Boolean($('allowMissingOrtho')?.checked);
 const sheet=$('sheet'),canvas=$('preview'),ctx=canvas.getContext('2d');
 const inputs=['paper','orientation','customWidth','customHeight','east','north','scale','mapStyle','margin','dpi','interval','sampling','stroke','majorEvery','gameGridStep'];
 const cache=new Map(),mapPreviewCache=new Map();let mode='karte',contourResult=null,contourLayout=null,aborter=null,renderTimer=null,working=false,selectedRegion=null;
@@ -204,8 +206,10 @@ function setMode(m){
 }
 function syncAllowMissingOrtho(){
   const eligible=mode==='luftbild'&&$('exportSource').value==='original';
-  $('allowMissingOrthoArea').hidden=!eligible;
-  $('allowMissingOrtho').disabled=!eligible;
+  // Bei veralteter index.html darf keine fehlende Checkbox die gesamte App blockieren.
+  const panel=$('allowMissingOrthoArea'),checkbox=$('allowMissingOrtho');
+  if(panel)panel.hidden=!eligible;
+  if(checkbox)checkbox.disabled=!eligible;
 }
 function updateContourPdfLabel(){
   $('pdfButton').textContent=mode==='kontur'
@@ -406,7 +410,7 @@ function draw(){
   }else{
     const target=printPixels(l),p=choosePrintProduct(l.scale,mode,l.mapStyle),expected=expectedNativeDpi(l.scale,p.expectedGsd);
     if($('exportSource').value==='original'){
-      $('quality').textContent=`${style?style.label+' · ':''}${mode==='luftbild'?'SWISSIMAGE-Streaming-PDF (A0-fähig)':'Originaldruck'}: ${l.dpi} dpi · ${format(target.width)} × ${format(target.height)} Pixel · ${format(target.blocks)} Blöcke. Quelle: ${p.description}. Erwartete Quellauflösung: ${format(expected)} dpi${mode==='luftbild'?' (SWISSIMAGE je nach Gebiet)':''}. ${expected+1<l.dpi?'Achtung: Quellendetails unter Druck-DPI, keine künstlichen Details!':''}${mode==='luftbild'&&$('allowMissingOrtho').checked?' · Hinweis: Fehlende Orthofoto-Flächen werden im PDF ausdrücklich weiss dargestellt.':''}`;
+      $('quality').textContent=`${style?style.label+' · ':''}${mode==='luftbild'?'SWISSIMAGE-Streaming-PDF (A0-fähig)':'Originaldruck'}: ${l.dpi} dpi · ${format(target.width)} × ${format(target.height)} Pixel · ${format(target.blocks)} Blöcke. Quelle: ${p.description}. Erwartete Quellauflösung: ${format(expected)} dpi${mode==='luftbild'?' (SWISSIMAGE je nach Gebiet)':''}. ${expected+1<l.dpi?'Achtung: Quellendetails unter Druck-DPI, keine künstlichen Details!':''}${mode==='luftbild'&&allowOrthoGaps()?' · Hinweis: Fehlende Orthofoto-Flächen werden im PDF ausdrücklich weiss dargestellt.':''}`;
     }else if(style) $('quality').textContent=`${style.label} · WMS-Schnelldruck: ${l.dpi} dpi als PDF-Ausgaberaster. Kein Original-COG: WMS-Kartenbilder ersetzen die originalen 508-dpi-Druckdaten NICHT.`;
     else {const effective=plan.actualDpi,limit=plan.tiles.length>3200;
       $('quality').textContent=`WMTS-Schnelldruck: ${l.dpi} dpi PDF-Ziel · WMTS-Raster: ${plan.resolution} m/Pixel (≈ ${format(effective)} Quellen-dpi) · ${format(plan.tiles.length)} Kacheln${limit?' · zu viele für Browser':''}. Die WMTS-Bilder ersetzen die originalen Druckdaten NICHT.`;}
@@ -637,7 +641,7 @@ async function downloadPdf(){
       if(mode==='luftbild'&&$('exportSource').value==='original'){
         // IMPORTANT: open the system Save dialog now, while the click still
         // carries user activation. Delayed picker calls fail in Chrome.
-        const output=await openLargePdfOutput(($('allowMissingOrtho').checked?'SWISSIMAGE_mit_Datenluecken_':'SWISSIMAGE_')+fileStem()+'.pdf',{onProgress:s=>status(s)});
+        const output=await openLargePdfOutput((allowOrthoGaps()?'SWISSIMAGE_mit_Datenluecken_':'SWISSIMAGE_')+fileStem()+'.pdf',{onProgress:s=>status(s)});
         const streamed=new IncrementalA0Pdf(output.sink,{
           pageWidthMm:l.w,pageHeightMm:l.h,title:'SWISSIMAGE Luftbild '+fileStem(),scale:l.scale
         });
@@ -645,7 +649,7 @@ async function downloadPdf(){
           await streamed.start();
           const {nativeDpi,gapBlocks}=await createOriginalRasterPdf(l,mode,selectedRegion,[...$('mapFiles').files],{
             signal,onProgress:s=>status(s),streamPdf:streamed,
-            allowMissingOrtho:$('allowMissingOrtho').checked,
+            allowMissingOrtho:allowOrthoGaps(),
             drawStreamOverlay:overlayStream
           });
           if(signal.aborted)throw abortErr();
@@ -660,7 +664,7 @@ async function downloadPdf(){
           signal,onProgress:s=>status(s),freshPdf,addAttribution,
           drawPdfOverlay:overlayPdf,
           drawStreamOverlay:overlayStream,
-          allowMissingOrtho:$('allowMissingOrtho').checked
+          allowMissingOrtho:allowOrthoGaps()
         });
         if(signal.aborted)throw abortErr();
         pdf.save('Original_'+l.dpi+'dpi_'+fileStem()+'.pdf');
@@ -845,7 +849,7 @@ $('selectCanton').addEventListener('click',async()=>{
   }catch(e){status('Kantonswahl fehlgeschlagen: '+errorText(e),'error');}
 });
 $('exportSource').addEventListener('change',()=>{syncAllowMissingOrtho();schedule();});
-$('allowMissingOrtho').addEventListener('change',schedule);
+$('allowMissingOrtho')?.addEventListener('change',schedule);
 $('gameGridEnabled').addEventListener('change',()=>{
   if(!$('gameGridEnabled').checked)$('gameGridFullCells').checked=false;
   $('gameGridFullCells').disabled=!$('gameGridEnabled').checked;
@@ -971,3 +975,6 @@ window.addEventListener('resize',()=>schedule());
 syncPaperFields();
 $('gameGridFullCells').disabled=!$('gameGridEnabled').checked;
 schedule(false);
+
+// Startup-Marker für die verständliche Fehleranzeige der HTML-Seite.
+window.__kartengeneratorStarted=true;
