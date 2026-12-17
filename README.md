@@ -280,3 +280,10 @@ Neben DIN A5 bis A0 steht in der Papierauswahl neu **Benutzerdefiniert** zur Ver
 - Alle bisherigen Karten-, Spielfeld-, Höhenlinien- und Druckfunktionen bleiben erhalten.
 
 **Hinweis:** Während «Seen werden im Hintergrund geprüft» angezeigt wird, stellt die Karte die Gemeindegrenze bereits korrekt dar; für einen Export mit vollständig farbig markierten angrenzenden Seen sollte der Abschluss der Seenprüfung abgewartet werden.
+
+
+## 3.10 – SWISSIMAGE-Originaldaten bei grenzüberschreitenden A0-Ausschnitten
+
+SWISSIMAGE-COGs decken primär die Schweiz/Liechtenstein ab, Vorschau-WMTS und Originaldaten sind nicht identisch. Bei einer Originaldatenlücke im Druck wird standardmässig weiterhin abgebrochen. Im Modus «Luftbild» unter «Export» → «Original-...SWISSIMAGE (COG)» gibt es neu die **ausdrücklich zu aktivierende** Option «Bei fehlenden SWISSIMAGE-Originaldaten weisse Flächen zulassen». Vorhandene Originaldaten werden mit unveränderten LV95-Positionen und Druckmassstab ausgegeben. Fehlende Bereiche bleiben weiss, NICHT mit Ersatzluftbildern erfunden oder aus fremden Quellen gestreckt. Ein solcher Druck trägt einen sichtbaren Hinweis und wird beim Exportstatus als unvollständig ausgewiesen. Ohne Option bleibt die strenge Lückenprüfung erhalten und meldet nun die genaue LV95-Position.
+
+Beispiel Scuol: A0 hoch, 1:35'000, Zentrum 2816344 / 1186066 → 29.085 × 41.265 km. Grenzen ca. E 2801801.5–2830886.5, N 1165433.5–1206698.5. Der Kartenausschnitt reicht ins Ausland; für diesen Auslandsanteil darf keine vollständige SWISSIMAGE-Originalabdeckung behauptet werden.

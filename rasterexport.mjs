@@ -65,10 +65,12 @@ export function colourizeBlock(raw,w,h,region,l,total,x0,y0,mode){
   return out;
 }
 /** Open TIFFs by Range requests, then draw and embed one page at 508 dpi in 512x512 chunks. */
-export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,onProgress=()=>{},freshPdf,addAttribution,drawPdfOverlay=null,drawStreamOverlay=null,maxSources=12000,streamPdf=null}={}){
+export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,onProgress=()=>{},freshPdf,addAttribution,drawPdfOverlay=null,drawStreamOverlay=null,allowMissingOrtho=false,maxSources=12000,streamPdf=null}={}){
   if(!globalThis.GeoTIFF?.fromUrl)throw new Error('GeoTIFF.js nicht geladen. Internet/CDN prüfen.');
   if(!streamPdf&&!globalThis.jspdf?.jsPDF)throw new Error('PDF-Bibliothek nicht geladen.');
   const total=printPixels(l);
+  const allowGaps=mode==='luftbild'&&Boolean(allowMissingOrtho);
+  let gapBlocks=0,gapPixels=0;
   if(total.blocks>12000)throw new Error(`${total.blocks} Druckbildblöcke übersteigen die begrenzte Browserkapazität. Druckmassstab oder DPI anpassen.`);
   onProgress(`Druckraster: ${total.width.toLocaleString('de-CH')} × ${total.height.toLocaleString('de-CH')} Pixel (${l.dpi} dpi) …`);
   let assets,product=choosePrintProduct(l.scale,mode,l.mapStyle);
@@ -167,22 +169,40 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
         }
         while(active.size>14){const [first,entry]=active.entries().next().value;active.delete(first);entry.tif.close?.();}
       }else sources=opened.filter(s=>intersection(s.bounds,rect));
-      if(!verifyTileCoverage(rect,sources.map(s=>s.bb)))
-        throw new Error(`Originalkarten nicht lückenlos: Block ${ix+1}/${xs}, ${iy+1}/${ys}. Keine unvollständige PDF ausgegeben.`);
-      const raw=createCanvas(w,h),ctx=raw.getContext('2d');
+      const coveredByTiles=verifyTileCoverage(rect,sources.map(s=>s.bb));
+      if(!coveredByTiles&&!allowGaps)
+        throw new Error(`SWISSIMAGE-Originaldaten fehlen bei LV95 ${Math.round(rect.minE)} / ${Math.round(rect.maxN)} (Block ${ix+1}/${xs}, ${iy+1}/${ys}). Der Ausschnitt kann über die Schweiz hinausreichen. Für einen Druck mit klar gekennzeichneten weissen Datenlücken die Option im Bereich «Export» aktivieren, sonst Ausschnitt oder Massstab anpassen.`);
+      // A missing entire block stays blank: the PDF already has a white page background.
+      // Never render a false air photo or silently treat missing data as complete.
+      if(!sources.length){
+        gapBlocks++;gapPixels+=w*h;count++;
+        if(count%4===0||count===total.blocks){
+          onProgress(`${l.dpi}-dpi-Originaldruck: ${count}/${total.blocks} Blöcke · fehlende SWISSIMAGE-Daten: ${gapBlocks} Blöcke`);
+          await new Promise(resolve=>setTimeout(resolve,0));
+        }
+        continue;
+      }
+      let raw=createCanvas(w,h),ctx=raw.getContext('2d');
       ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
-      // Old first, newer file on top if maps overlap.
       for(const source of sources)await paintSourceBlock(ctx,source,rect,l,total,x0,y0,signal);
-      // Reject missing alpha coverage; a TIFF with no data must not become a white area.
+      // Check actual TIFF transparency as well as tile bounding boxes:
+      // GeoTIFF bounds may cross the border despite having no valid pixels.
       const pixels=ctx.getImageData(0,0,w,h).data;
-      for(let p=3;p<pixels.length;p+=4){if(pixels[p]<250)
-        throw new Error(`Unvollständige GeoTIFF-Abdeckung im PDF-Bildblock ${ix+1}/${iy+1} (Transparenz).`);
+      let invisible=0;
+      for(let p=3;p<pixels.length;p+=4)if(pixels[p]<250)invisible++;
+      if(invisible&&!allowGaps)
+        throw new Error(`SWISSIMAGE enthält transparente bzw. fehlende Originalbilddaten bei LV95 ${Math.round(rect.minE)} / ${Math.round(rect.maxN)} (Block ${ix+1}/${iy+1}). Kein unvollständiges PDF ausgegeben. Alternativ: «Fehlende Bereiche weiss lassen» unter Export aktivieren.`);
+      if(invisible||!coveredByTiles){
+        gapBlocks++;gapPixels+=invisible;
+        // JPEG transparency could otherwise become black! Composite on true white.
+        const filled=createCanvas(w,h),fill=filled.getContext('2d');
+        fill.fillStyle='#ffffff';fill.fillRect(0,0,w,h);
+        fill.drawImage(raw,0,0);raw=filled;
       }
       const out=colourizeBlock(raw,w,h,region,l,total,x0,y0,mode);
       const pdfX=l.margin+x0/total.width*l.innerW;
       const pdfY=l.margin+y0/total.height*l.innerH;
       const pdfW=w/total.width*l.innerW,pdfH=h/total.height*l.innerH;
-      // Stream the JPEG block to disk immediately: no full A0 PDF in memory.
       if(streamPdf){
         await streamPdf.imageCanvas(out,{xMm:pdfX,yMm:pdfY,widthMm:pdfW,heightMm:pdfH},{quality:.98});
       }else if(mode==='luftbild')pdf.addImage(out.toDataURL('image/jpeg',.98),'JPEG',pdfX,pdfY,pdfW,pdfH,undefined,'NONE');
@@ -194,7 +214,17 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
       }
     }
     if(streamPdf&&drawStreamOverlay)await drawStreamOverlay(streamPdf,l);
-    if(!streamPdf){if(drawPdfOverlay)drawPdfOverlay(pdf,l);addAttribution(pdf,l);}
-    return {pdf,product,nativeDpi,blocks:total.blocks};
+    if(!streamPdf&&drawPdfOverlay)drawPdfOverlay(pdf,l);
+    if(gapBlocks){
+      const label='SWISSIMAGE: Weisse Flaechen = fehlende Originaldaten';
+      if(streamPdf&&streamPdf.drawTextMm){
+        await streamPdf.drawTextMm(label,3,l.h-2.1,{sizePt:7,rgb:[120,35,35]});
+      }else if(!streamPdf){
+        pdf.setFont('helvetica','normal');pdf.setFontSize(7);
+        pdf.setTextColor(120,35,35);pdf.text(label,3,l.h-2.1);
+      }
+    }
+    if(!streamPdf)addAttribution(pdf,l);
+    return {pdf,product,nativeDpi,blocks:total.blocks,gapBlocks,gapPixels};
   }finally{for(const entry of [...opened,...active.values()])try{entry.tif.close?.();}catch{}}
 }

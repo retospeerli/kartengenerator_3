@@ -1,16 +1,16 @@
-import {PAPER,SOURCES,RESOLUTIONS,layout,tilePlan,resolutionZoom,tileSpan,enumerateTiles,tileUrl,toPaper} from './core.mjs?v=3.9';
-import {getHeightGrid,newHeightGrid,estimatedHeightTileCount} from './heights.mjs?v=3.9';
-import {computeContours,svgForContours} from './contours.mjs?v=3.9';
-import {choosePrintProduct,expectedNativeDpi,printPixels} from './printdata.mjs?v=3.9';
-import {cartographyForScale,cartographyDescription} from './cartography.mjs?v=3.9';
-import {CANTONS,searchRegions,getRegionGeometry,getAdjacentLakeGeometry,fitRegion,applyGeometryPath,highlightParts,simplifyGeometryForPreview} from './regions.mjs?v=3.9';
-import {createOriginalRasterPdf,colourizeBlock} from './rasterexport.mjs?v=3.9';
+import {PAPER,SOURCES,RESOLUTIONS,layout,tilePlan,resolutionZoom,tileSpan,enumerateTiles,tileUrl,toPaper} from './core.mjs?v=3.10';
+import {getHeightGrid,newHeightGrid,estimatedHeightTileCount} from './heights.mjs?v=3.10';
+import {computeContours,svgForContours} from './contours.mjs?v=3.10';
+import {choosePrintProduct,expectedNativeDpi,printPixels} from './printdata.mjs?v=3.10';
+import {cartographyForScale,cartographyDescription} from './cartography.mjs?v=3.10';
+import {CANTONS,searchRegions,getRegionGeometry,getAdjacentLakeGeometry,fitRegion,applyGeometryPath,highlightParts,simplifyGeometryForPreview} from './regions.mjs?v=3.10';
+import {createOriginalRasterPdf,colourizeBlock} from './rasterexport.mjs?v=3.10';
 import {wmsGetMapUrl,printedBlockBounds} from './mapservice.mjs?v=3.3';
-import {IncrementalA0Pdf,openLargePdfOutput} from './streamedpdf.mjs?v=3.9';
-import {ContourBookletPdf} from './contourbook.mjs?v=3.9';
-import {buildGameGrid,drawGameGridCanvas,drawGameGridPdf,drawGameGridStreaming,maskIncompleteCanvas,maskIncompletePdf,maskIncompleteStreaming,pointInFullGrid} from './grid.mjs?v=3.9';
-import {calculateRoute} from './routing.mjs?v=3.9';
-import {SPIELFARBEN,TRANSPORT,safeDrawing,drawingCount,drawingLength,drawGameDrawingCanvas,drawGameDrawingPdf,drawGameDrawingStreaming,findDrawingAt,drawingGridSvg} from './spiel.mjs?v=3.9';
+import {IncrementalA0Pdf,openLargePdfOutput} from './streamedpdf.mjs?v=3.10';
+import {ContourBookletPdf} from './contourbook.mjs?v=3.10';
+import {buildGameGrid,drawGameGridCanvas,drawGameGridPdf,drawGameGridStreaming,maskIncompleteCanvas,maskIncompletePdf,maskIncompleteStreaming,pointInFullGrid} from './grid.mjs?v=3.10';
+import {calculateRoute} from './routing.mjs?v=3.10';
+import {SPIELFARBEN,TRANSPORT,safeDrawing,drawingCount,drawingLength,drawGameDrawingCanvas,drawGameDrawingPdf,drawGameDrawingStreaming,findDrawingAt,drawingGridSvg} from './spiel.mjs?v=3.10';
 
 const $=id=>document.getElementById(id);
 const sheet=$('sheet'),canvas=$('preview'),ctx=canvas.getContext('2d');
@@ -198,8 +198,14 @@ function setMode(m){
   mode=m;document.querySelectorAll('.mode').forEach(b=>b.classList.toggle('active',b.dataset.mode===m));
   $('contourSettings').hidden=m!=='kontur';$('contourExports').hidden=!contourResult||m!=='kontur';
   $('rasterExportOptions').hidden=m==='kontur';
+  syncAllowMissingOrtho();
   updateContourPdfLabel();
   schedule();
+}
+function syncAllowMissingOrtho(){
+  const eligible=mode==='luftbild'&&$('exportSource').value==='original';
+  $('allowMissingOrthoArea').hidden=!eligible;
+  $('allowMissingOrtho').disabled=!eligible;
 }
 function updateContourPdfLabel(){
   $('pdfButton').textContent=mode==='kontur'
@@ -400,7 +406,7 @@ function draw(){
   }else{
     const target=printPixels(l),p=choosePrintProduct(l.scale,mode,l.mapStyle),expected=expectedNativeDpi(l.scale,p.expectedGsd);
     if($('exportSource').value==='original'){
-      $('quality').textContent=`${style?style.label+' · ':''}${mode==='luftbild'?'SWISSIMAGE-Streaming-PDF (A0-fähig)':'Originaldruck'}: ${l.dpi} dpi · ${format(target.width)} × ${format(target.height)} Pixel · ${format(target.blocks)} Blöcke. Quelle: ${p.description}. Erwartete Quellauflösung: ${format(expected)} dpi${mode==='luftbild'?' (SWISSIMAGE je nach Gebiet)':''}. ${expected+1<l.dpi?'Achtung: Quellendetails unter Druck-DPI, keine künstlichen Details!':''}`;
+      $('quality').textContent=`${style?style.label+' · ':''}${mode==='luftbild'?'SWISSIMAGE-Streaming-PDF (A0-fähig)':'Originaldruck'}: ${l.dpi} dpi · ${format(target.width)} × ${format(target.height)} Pixel · ${format(target.blocks)} Blöcke. Quelle: ${p.description}. Erwartete Quellauflösung: ${format(expected)} dpi${mode==='luftbild'?' (SWISSIMAGE je nach Gebiet)':''}. ${expected+1<l.dpi?'Achtung: Quellendetails unter Druck-DPI, keine künstlichen Details!':''}${mode==='luftbild'&&$('allowMissingOrtho').checked?' · Hinweis: Fehlende Orthofoto-Flächen werden im PDF ausdrücklich weiss dargestellt.':''}`;
     }else if(style) $('quality').textContent=`${style.label} · WMS-Schnelldruck: ${l.dpi} dpi als PDF-Ausgaberaster. Kein Original-COG: WMS-Kartenbilder ersetzen die originalen 508-dpi-Druckdaten NICHT.`;
     else {const effective=plan.actualDpi,limit=plan.tiles.length>3200;
       $('quality').textContent=`WMTS-Schnelldruck: ${l.dpi} dpi PDF-Ziel · WMTS-Raster: ${plan.resolution} m/Pixel (≈ ${format(effective)} Quellen-dpi) · ${format(plan.tiles.length)} Kacheln${limit?' · zu viele für Browser':''}. Die WMTS-Bilder ersetzen die originalen Druckdaten NICHT.`;}
@@ -631,20 +637,21 @@ async function downloadPdf(){
       if(mode==='luftbild'&&$('exportSource').value==='original'){
         // IMPORTANT: open the system Save dialog now, while the click still
         // carries user activation. Delayed picker calls fail in Chrome.
-        const output=await openLargePdfOutput('SWISSIMAGE_'+fileStem()+'.pdf',{onProgress:s=>status(s)});
+        const output=await openLargePdfOutput(($('allowMissingOrtho').checked?'SWISSIMAGE_mit_Datenluecken_':'SWISSIMAGE_')+fileStem()+'.pdf',{onProgress:s=>status(s)});
         const streamed=new IncrementalA0Pdf(output.sink,{
           pageWidthMm:l.w,pageHeightMm:l.h,title:'SWISSIMAGE Luftbild '+fileStem(),scale:l.scale
         });
         try{
           await streamed.start();
-          const {nativeDpi}=await createOriginalRasterPdf(l,mode,selectedRegion,[...$('mapFiles').files],{
+          const {nativeDpi,gapBlocks}=await createOriginalRasterPdf(l,mode,selectedRegion,[...$('mapFiles').files],{
             signal,onProgress:s=>status(s),streamPdf:streamed,
+            allowMissingOrtho:$('allowMissingOrtho').checked,
             drawStreamOverlay:overlayStream
           });
           if(signal.aborted)throw abortErr();
           const info=await streamed.finish();
           if(output.reveal)await output.reveal();
-          status(`SWISSIMAGE-Druck-PDF fertig: ${l.w} × ${l.h} mm · ${l.dpi} dpi · ${format(info.images)} Bildblöcke · ${format(info.bytes/1e6,1)} MB · Quelle effektiv ca. ${Math.round(nativeDpi)} dpi. Drucken mit 100 %.`, 'success');
+          status(`SWISSIMAGE-Druck-PDF fertig: ${l.w} × ${l.h} mm · ${l.dpi} dpi · ${format(info.images)} Bildblöcke · ${format(info.bytes/1e6,1)} MB · Quelle effektiv ca. ${Math.round(nativeDpi)} dpi.${gapBlocks?` ACHTUNG: ${format(gapBlocks)} Bildblöcke mit fehlenden Originaldaten; weisse Flächen im PDF.':''} Drucken mit 100 %.`,gapBlocks?'warning':'success');
         }catch(e){await streamed.abort().catch(()=>{});throw e;}
         return;
       }
@@ -652,7 +659,8 @@ async function downloadPdf(){
         const {pdf,nativeDpi}=await createOriginalRasterPdf(l,mode,selectedRegion,[...$('mapFiles').files],{
           signal,onProgress:s=>status(s),freshPdf,addAttribution,
           drawPdfOverlay:overlayPdf,
-          drawStreamOverlay:overlayStream
+          drawStreamOverlay:overlayStream,
+          allowMissingOrtho:$('allowMissingOrtho').checked
         });
         if(signal.aborted)throw abortErr();
         pdf.save('Original_'+l.dpi+'dpi_'+fileStem()+'.pdf');
@@ -836,7 +844,8 @@ $('selectCanton').addEventListener('click',async()=>{
     await assignRegion(record,'kanton');
   }catch(e){status('Kantonswahl fehlgeschlagen: '+errorText(e),'error');}
 });
-$('exportSource').addEventListener('change',schedule);
+$('exportSource').addEventListener('change',()=>{syncAllowMissingOrtho();schedule();});
+$('allowMissingOrtho').addEventListener('change',schedule);
 $('gameGridEnabled').addEventListener('change',()=>{
   if(!$('gameGridEnabled').checked)$('gameGridFullCells').checked=false;
   $('gameGridFullCells').disabled=!$('gameGridEnabled').checked;
