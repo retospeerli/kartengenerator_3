@@ -655,7 +655,11 @@ async function downloadPdf(){
           if(signal.aborted)throw abortErr();
           const info=await streamed.finish();
           if(output.reveal)await output.reveal();
-          status(`SWISSIMAGE-Druck-PDF fertig: ${l.w} × ${l.h} mm · ${l.dpi} dpi · ${format(info.images)} Bildblöcke · ${format(info.bytes/1e6,1)} MB · Quelle effektiv ca. ${Math.round(nativeDpi)} dpi.${gapBlocks?` ACHTUNG: ${format(gapBlocks)} Bildblöcke mit fehlenden Originaldaten; weisse Flächen im PDF.':''} Drucken mit 100 %.`,gapBlocks?'warning':'success');
+          // Statusmeldung ohne verschachtelte Template-Literale: vermeidet einen Syntaxfehler beim Laden.
+          const gapNotice=gapBlocks
+            ? ` ACHTUNG: ${format(gapBlocks)} Bildblöcke mit fehlenden Originaldaten; weisse Flächen im PDF.`
+            : '';
+          status(`SWISSIMAGE-Druck-PDF fertig: ${l.w} × ${l.h} mm · ${l.dpi} dpi · ${format(info.images)} Bildblöcke · ${format(info.bytes/1e6,1)} MB · Quelle effektiv ca. ${Math.round(nativeDpi)} dpi.${gapNotice} Drucken mit 100 %.`,gapBlocks?'warning':'success');
         }catch(e){await streamed.abort().catch(()=>{});throw e;}
         return;
       }
