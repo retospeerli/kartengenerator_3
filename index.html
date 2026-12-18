@@ -10,10 +10,10 @@
 <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/geotiff@2.1.4-beta.1/dist-browser/geotiff.js"></script>
-<script type="module" src="./app.js?v=3.10.4"></script>
+<script type="module" src="./app.js?v=3.10.5"></script>
 </head>
 <body>
-<header class="topbar"><div class="brand"><span class="mark">CH</span><div><strong>Schweizer Kartengenerator</strong><small>Landeskarten · Luftbilder · Kartonreliefs</small></div></div><span class="version">Version 3.10.4 · GitHub Pages</span></header>
+<header class="topbar"><div class="brand"><span class="mark">CH</span><div><strong>Schweizer Kartengenerator</strong><small>Landeskarten · Luftbilder · Kartonreliefs</small></div></div><span class="version">Version 3.10.5 · GitHub Pages</span></header>
 <main class="shell">
 <aside class="settings">
   <details class="settings-panel"><summary><h2><span class="step">1</span> Kartentyp</h2></summary><div class="settings-panel-body">
@@ -113,7 +113,7 @@
     <div id="rasterExportOptions">
       <label>Rasterquelle für PDF<select id="exportSource"><option selected value="original">Original-Swiss-Map-Raster / SWISSIMAGE (COG)</option><option value="wmts">Kartendienst (schnell, weniger Detail)</option></select></label>
       <div class="export-gap-choice" id="allowMissingOrthoArea" hidden>
-        <label class="checkline"><input id="allowMissingOrtho" type="checkbox"> Bei fehlenden SWISSIMAGE-Originaldaten swisstopo-Bilddienst ergänzen; Restlücken nötigenfalls weiss lassen</label>
+        <label class="checkline"><input id="allowMissingOrtho" type="checkbox" checked> Bei fehlenden SWISSIMAGE-Originaldaten swisstopo-Bilddienst ergänzen; Restlücken nötigenfalls weiss lassen</label>
         <p class="hint">Für grenzüberschreitende Ausschnitte, z. B. Scuol/A0. Vorhandene Orthofotos bleiben unverändert, nicht verfügbare Gebiete werden weiss statt mit erfundenen Luftbildern gefüllt. Ohne Häkchen wird wie bisher bei jeder Datenlücke abgebrochen. Im PDF wird die Lücke gekennzeichnet.</p>
       </div>
       <label class="upload">Optional: eigene Original-GeoTIFFs in LV95

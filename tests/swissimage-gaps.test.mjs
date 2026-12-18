@@ -81,3 +81,50 @@ test('gap allowance never applies to Swiss Map Raster mode',async()=>{
  const text=await source.readFile(new URL('../rasterexport.mjs',import.meta.url),'utf8');
  assert.match(text,/const allowGaps=mode==='luftbild'&&Boolean\(allowMissingOrtho\)/);
 });
+
+test('permission for gaps also tolerates 404 in individual STAC GeoTIFFs without concealing network errors',async()=>{
+ const restore=installMocks();
+ try{
+  globalThis.fetch=async()=>({ok:true,json:async()=>({features:[
+   {id:'missing',assets:{ortho:{href:'https://data.geo.admin.ch/test/swissimage_2025_2800-1201_0.25_2056.tif'}}},
+   {id:'available',assets:{ortho:{href:'https://data.geo.admin.ch/test/swissimage_2025_2801-1201_0.25_2056.tif'}}}
+  ],links:[]})});
+  const original=globalThis.GeoTIFF.fromUrl;
+  globalThis.GeoTIFF.fromUrl=async href=>{
+    if(href.includes('2800-1201'))throw new Error('HTTP 404 Not Found');
+    return original(href);
+  };
+  const stream=fakeStream();
+  const r=await createOriginalRasterPdf(layout,'luftbild',null,[],{streamPdf:stream,allowMissingOrtho:true});
+  assert.equal(r.skippedAssets,1);
+  assert.ok(r.paintedBlocks>0);
+  assert.ok(r.gapBlocks>0);
+ }finally{restore();}
+});
+
+test('gap option rejects an entirely blank PDF',async()=>{
+ const restore=installMocks();
+ try{
+  globalThis.GeoTIFF.fromUrl=async()=>{throw new Error('HTTP 404 Not Found');};
+  const stream=fakeStream();
+  await assert.rejects(createOriginalRasterPdf(layout,'luftbild',null,[],{streamPdf:stream,allowMissingOrtho:true}),/vollständig weisses Luftbild-PDF/);
+  assert.equal(stream.images.length,0);
+ }finally{restore();}
+});
+
+test('network failures are not silently hidden by the white-gap preference',async()=>{
+ const restore=installMocks();
+ try{
+  globalThis.GeoTIFF.fromUrl=async()=>{throw new Error('Failed to fetch: network unavailable');};
+  const stream=fakeStream();
+  await assert.rejects(createOriginalRasterPdf(layout,'luftbild',null,[],{streamPdf:stream,allowMissingOrtho:true}),/network unavailable/);
+ }finally{restore();}
+});
+
+test('initial UI defaults to white gaps but preserves a strict opt-out',async()=>{
+ const source=await import('node:fs/promises');
+ const html=await source.readFile(new URL('../index.html',import.meta.url),'utf8');
+ assert.match(html,/<input id="allowMissingOrtho" type="checkbox" checked>/);
+ const main=await source.readFile(new URL('../app.js',import.meta.url),'utf8');
+ assert.match(main,/if\(eligible && !\$\('allowMissingOrtho'\)\.dataset\.touched\)/);
+});

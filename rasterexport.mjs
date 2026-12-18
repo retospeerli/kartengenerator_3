@@ -1,7 +1,16 @@
-import {toPaper,wmsGetMapUrl} from './core.mjs?v=3.3';
+import {toPaper} from './core.mjs?v=3.3';
+import {wmsGetMapUrl} from './mapservice.mjs?v=3.3';
 import {choosePrintProduct,discoverPrintAssets,printPixels,expectedNativeDpi,verifyTileCoverage} from './printdata.mjs?v=3.3';
 import {applyGeometryPath,highlightParts} from './regions.mjs?v=3.3';
 const MASK_LIGHTEN_ALPHA=.26;
+
+/** Confirm missing objects only (not network, access or decoding errors). */
+function isUnavailableCog(error){
+  const status=Number(error?.status ?? error?.statusCode ?? error?.response?.status);
+  if(status===404||status===410)return true;
+  const msg=String(error?.message||error||'');
+  return /\b(?:HTTP|status|response|code)\s*[:=-]?\s*(?:404|410)\b|\b(?:404\s+Not Found|410\s+Gone)\b/i.test(msg);
+}
 
 
 async function fetchSwissimageFallback(bounds,w,h,signal){
@@ -12,6 +21,7 @@ async function fetchSwissimageFallback(bounds,w,h,signal){
   const bmp=await createImageBitmap(blob);
   const c=createCanvas(w,h),ctx=c.getContext('2d');
   ctx.drawImage(bmp,0,0,w,h);
+  bmp.close?.();
   return c;
 }
 function intersection(a,b){
@@ -81,7 +91,7 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
   if(!streamPdf&&!globalThis.jspdf?.jsPDF)throw new Error('PDF-Bibliothek nicht geladen.');
   const total=printPixels(l);
   const allowGaps=mode==='luftbild'&&Boolean(allowMissingOrtho);
-  let gapBlocks=0,gapPixels=0,fallbackBlocks=0,fallbackFailures=0;
+  let gapBlocks=0,gapPixels=0,fallbackBlocks=0,fallbackFailures=0,skippedAssets=0,paintedBlocks=0;
   if(total.blocks>12000)throw new Error(`${total.blocks} Druckbildblöcke übersteigen die begrenzte Browserkapazität. Druckmassstab oder DPI anpassen.`);
   onProgress(`Druckraster: ${total.width.toLocaleString('de-CH')} × ${total.height.toLocaleString('de-CH')} Pixel (${l.dpi} dpi) …`);
   let assets,product=choosePrintProduct(l.scale,mode,l.mapStyle);
@@ -101,7 +111,7 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
     return {minE:e,minN:n,maxE:e+1000,maxN:n+1000};
   };
   const lazy=mode==='luftbild'&&!localFiles.length&&assets.every(a=>tileBounds(a));
-  const opened=[],active=new Map();
+  const opened=[],active=new Map(),unavailable=new Set();
   let nativeDpi=Infinity;
   const openAsset=async asset=>{
     if(signal?.aborted)throw new DOMException('Abgebrochen','AbortError');
@@ -171,10 +181,22 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
         const required=assets.filter(asset=>intersection(tileBounds(asset),rect));
         sources=[];
         for(const asset of required){
+          if(unavailable.has(asset.href))continue;
           let entry=active.get(asset.href);
           if(entry){active.delete(asset.href);active.set(asset.href,entry);} // LRU
           else{
-            entry=await openAsset(asset);active.set(asset.href,entry);
+            try {entry=await openAsset(asset);}
+            catch(error){
+              // SWISSIMAGE STAC can still list URLs for missing TIFFs. Try
+              // the official WMS for these pixels instead of aborting export.
+              if(mode==='luftbild'&&isUnavailableCog(error)){
+                unavailable.add(asset.href);skippedAssets++;
+                console.warn('Nicht verfügbare SWISSIMAGE-Kachel; WMS-Ersatz wird versucht:',asset.href,error);
+                continue;
+              }
+              throw error;
+            }
+            active.set(asset.href,entry);
           }
           if(intersection(entry.bounds,rect))sources.push(entry);
         }
@@ -211,12 +233,22 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
       }
       const unresolvedGaps=(!sources.length&&!usedFallback)||invisible>0||(!coveredByTiles&&!usedFallback);
       if(unresolvedGaps&&allowGaps){
+        gapBlocks++;
+        gapPixels+=Math.max(invisible,w*h*(sources.length||usedFallback?0:1));
+        if(!sources.length&&!usedFallback){
+          // The PDF page is already white. Skip this empty image block.
+          count++;
+          if(count%4===0||count===total.blocks){
+            onProgress(`${l.dpi}-dpi-Originaldruck: ${count}/${total.blocks} Blöcke · ${fallbackBlocks} WMS-Ergänzungen · ${gapBlocks} weisse Restlücken`);
+            await new Promise(resolve=>setTimeout(resolve,0));
+          }
+          continue;
+        }
         const filled=createCanvas(w,h),fill=filled.getContext('2d');
         fill.fillStyle='#ffffff';fill.fillRect(0,0,w,h);
         fill.drawImage(raw,0,0);raw=filled;
-        gapBlocks++;
-        gapPixels+=Math.max(invisible,w*h*(sources.length||usedFallback?0:1));
       }
+      paintedBlocks++;
       const out=colourizeBlock(raw,w,h,region,l,total,x0,y0,mode);
       const pdfX=l.margin+x0/total.width*l.innerW;
       const pdfY=l.margin+y0/total.height*l.innerH;
@@ -231,6 +263,9 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
         await new Promise(resolve=>setTimeout(resolve,0));
       }
     }
+    if(allowGaps&&!paintedBlocks){
+      throw new Error('Im gesamten Ausschnitt konnten keine SWISSIMAGE-Originalbilddaten oder WMS-Ergänzungen ausgegeben werden. Ein vollständig weisses Luftbild-PDF wird nicht erstellt. Kartenausschnitt oder Datenquelle ändern.');
+    }
     if(streamPdf&&drawStreamOverlay)await drawStreamOverlay(streamPdf,l);
     if(!streamPdf&&drawPdfOverlay)drawPdfOverlay(pdf,l);
     if(fallbackBlocks||gapBlocks){
@@ -243,6 +278,6 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
       }
     }
     if(!streamPdf)addAttribution(pdf,l);
-    return {pdf,product,nativeDpi,blocks:total.blocks,gapBlocks,gapPixels,fallbackBlocks,fallbackFailures};
+    return {pdf,product,nativeDpi,blocks:total.blocks,gapBlocks,gapPixels,fallbackBlocks,fallbackFailures,skippedAssets,paintedBlocks};
   }finally{for(const entry of [...opened,...active.values()])try{entry.tif.close?.();}catch{}}
 }

@@ -1,3 +1,11 @@
+## Version 3.10.5 – vollständiges Projekt / Startreparatur
+
+- **Startfehler behoben:** `rasterexport.mjs` bezieht `wmsGetMapUrl` korrekt aus `mapservice.mjs` (nicht aus `core.mjs`).
+- SWISSIMAGE: Fehlende Original-GeoTIFF-Dateien (HTTP 404/410) werden als fehlend behandelt und über den offiziellen swisstopo-Bilddienst ergänzt; echte Netzwerkfehler werden nicht verschwiegen.
+- Wenn Originaldaten und swisstopo-Ergänzung fehlen, sind ausdrücklich zugelassene Restlücken weiss. Ein vollständig weisses PDF wird nicht erstellt.
+- `index.html` lädt `app.js?v=3.10.5`; das Hauptmodul lädt `rasterexport.mjs?v=3.10.5`, um alte Browser-Caches zu umgehen.
+- Dieses ZIP ist die **vollständige eigenständige Anwendung** mit allen Quellmodulen, Tests und `index.html` im Projektstamm.
+
 ## Version 3.10.4
 - SWISSIMAGE-Originaldruck ergänzt fehlende Auslands-/Randbereiche automatisch mit dem swisstopo-Bilddienst.
 - Nur wenn auch dort kein Bild verfügbar ist und die Exportoption aktiv bleibt, werden Restlücken weiss markiert.

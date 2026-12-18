@@ -4,7 +4,7 @@ import {computeContours,svgForContours} from './contours.mjs?v=3.10';
 import {choosePrintProduct,expectedNativeDpi,printPixels} from './printdata.mjs?v=3.10';
 import {cartographyForScale,cartographyDescription} from './cartography.mjs?v=3.10';
 import {CANTONS,searchRegions,getRegionGeometry,getAdjacentLakeGeometry,fitRegion,applyGeometryPath,highlightParts,simplifyGeometryForPreview} from './regions.mjs?v=3.10';
-import {createOriginalRasterPdf,colourizeBlock} from './rasterexport.mjs?v=3.10';
+import {createOriginalRasterPdf,colourizeBlock} from './rasterexport.mjs?v=3.10.5';
 import {wmsGetMapUrl,printedBlockBounds} from './mapservice.mjs?v=3.3';
 import {IncrementalA0Pdf,openLargePdfOutput} from './streamedpdf.mjs?v=3.10';
 import {ContourBookletPdf} from './contourbook.mjs?v=3.10';
@@ -652,7 +652,7 @@ async function downloadPdf(){
           if(signal.aborted)throw abortErr();
           const info=await streamed.finish();
           if(output.reveal)await output.reveal();
-          status(`SWISSIMAGE-Druck-PDF fertig: ${l.w} × ${l.h} mm · ${l.dpi} dpi · ${format(info.images)} Bildblöcke · ${format(info.bytes/1e6,1)} MB · Quelle effektiv ca. ${Math.round(nativeDpi)} dpi.${fallbackBlocks?` ${format(fallbackBlocks)} Bildblöcke ausserhalb/ohne Originaldaten wurden mit dem swisstopo-Bilddienst ergänzt.`:''}${gapBlocks?` ACHTUNG: ${format(gapBlocks)} Bildblöcke bleiben als weisse Restlücken sichtbar.`:''} Drucken mit 100 %.`,gapBlocks?'warning':'success');
+          status(`SWISSIMAGE-Druck-PDF fertig: ${l.w} × ${l.h} mm · ${l.dpi} dpi · ${format(info.images)} Bildblöcke · ${format(info.bytes/1e6,1)} MB · Quelle effektiv ca. ${(Number.isFinite(nativeDpi)?Math.round(nativeDpi):'WMS')} dpi.${fallbackBlocks?` ${format(fallbackBlocks)} Bildblöcke ausserhalb/ohne Originaldaten wurden mit dem swisstopo-Bilddienst ergänzt.`:''}${gapBlocks?` ACHTUNG: ${format(gapBlocks)} Bildblöcke bleiben als weisse Restlücken sichtbar.`:''} Drucken mit 100 %.`,gapBlocks?'warning':'success');
         }catch(e){await streamed.abort().catch(()=>{});throw e;}
         return;
       }
@@ -665,7 +665,7 @@ async function downloadPdf(){
         });
         if(signal.aborted)throw abortErr();
         pdf.save('Original_'+l.dpi+'dpi_'+fileStem()+'.pdf');
-        status(`Druck-PDF mit ${l.dpi} dpi erstellt (Quelle effektiv ca. ${Math.round(nativeDpi)} dpi).${fallbackBlocks?` ${format(fallbackBlocks)} Bildblöcke wurden mit dem swisstopo-Bilddienst ergänzt.`:''}${gapBlocks?` ${format(gapBlocks)} Blöcke bleiben als weisse Restlücken markiert.`:''} Massstab beim Druck 100 %.`, gapBlocks?'warning':'success');
+        status(`Druck-PDF mit ${l.dpi} dpi erstellt (Quelle effektiv ca. ${(Number.isFinite(nativeDpi)?Math.round(nativeDpi):'WMS')} dpi).${fallbackBlocks?` ${format(fallbackBlocks)} Bildblöcke wurden mit dem swisstopo-Bilddienst ergänzt.`:''}${gapBlocks?` ${format(gapBlocks)} Blöcke bleiben als weisse Restlücken markiert.`:''} Massstab beim Druck 100 %.`, gapBlocks?'warning':'success');
         return;
       }
       const pdf=await pdfMap(l,signal);if(signal.aborted)throw abortErr();
