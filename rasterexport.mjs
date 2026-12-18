@@ -1,7 +1,7 @@
-import {toPaper} from './core.mjs?v=3.3';
-import {wmsGetMapUrl} from './mapservice.mjs?v=3.3';
-import {choosePrintProduct,discoverPrintAssets,printPixels,expectedNativeDpi,verifyTileCoverage} from './printdata.mjs?v=3.3';
-import {applyGeometryPath,highlightParts} from './regions.mjs?v=3.3';
+import {toPaper} from './core.mjs?v=3.11';
+import {wmsGetMapUrl} from './mapservice.mjs?v=3.11';
+import {choosePrintProduct,discoverPrintAssets,printPixels,expectedNativeDpi,verifyTileCoverage} from './printdata.mjs?v=3.11';
+import {applyGeometryPath,highlightParts} from './regions.mjs?v=3.11';
 const MASK_LIGHTEN_ALPHA=.26;
 
 /** Confirm missing objects only (not network, access or decoding errors). */
@@ -31,6 +31,85 @@ function intersection(a,b){
 }
 function sourceBounds(bb){return {minE:bb[0],minN:bb[1],maxE:bb[2],maxN:bb[3]};}
 function createCanvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c;}
+
+const OUTSIDE_SOFTEN={bandMeters:700,far:{brightness:1.12,contrast:0.72,highlight:0.62},band:{brightness:1.08,contrast:0.56,highlight:0.48}};
+function tonedGrayCanvas(raw,preset){
+  const out=createCanvas(raw.width,raw.height),ctx=out.getContext('2d');
+  ctx.drawImage(raw,0,0);
+  const img=ctx.getImageData(0,0,out.width,out.height),d=img.data;
+  const brightness=Number(preset?.brightness??1),contrast=Number(preset?.contrast??1),highlight=Number(preset?.highlight??1);
+  for(let i=0;i<d.length;i+=4){
+    if(d[i+3]===0)continue;
+    let v=0.299*d[i]+0.587*d[i+1]+0.114*d[i+2];
+    v=128+(v-128)*contrast;
+    v*=brightness;
+    if(v>208)v=208+(v-208)*highlight;
+    v=Math.max(0,Math.min(255,v));
+    d[i]=d[i+1]=d[i+2]=v;
+  }
+  ctx.putImageData(img,0,0);return out;
+}
+function regionBandMask(w,h,region,l,total,x0,y0,bandMeters){
+  const mask=createCanvas(w,h),mctx=mask.getContext('2d');
+  mctx.strokeStyle='#fff';mctx.lineWidth=Math.max(2,(bandMeters/l.groundW)*total.width*2);mctx.lineJoin='round';mctx.lineCap='round';
+  for(const geometry of highlightParts(region)){
+    applyGeometryPath(mctx,geometry,(e,n)=>transformToBlock(l,total,x0,y0,e,n));
+    mctx.stroke();
+  }
+  mctx.globalCompositeOperation='destination-out';mctx.fillStyle='#fff';
+  for(const geometry of highlightParts(region)){
+    applyGeometryPath(mctx,geometry,(e,n)=>transformToBlock(l,total,x0,y0,e,n));
+    mctx.fill('evenodd');
+  }
+  mctx.globalCompositeOperation='source-over';
+  return mask;
+}
+function regionFillMask(w,h,region,l,total,x0,y0){
+  const mask=createCanvas(w,h),mctx=mask.getContext('2d');
+  mctx.fillStyle='#fff';
+  for(const geometry of highlightParts(region)){
+    applyGeometryPath(mctx,geometry,(e,n)=>transformToBlock(l,total,x0,y0,e,n));
+    mctx.fill('evenodd');
+  }
+  return mask;
+}
+function composeMaskedRegion(raw,w,h,region,l,total,x0,y0,mode,softenOutside=true){
+  const probe=createCanvas(1,1).getContext('2d');
+  if(typeof probe?.getImageData!=='function'){
+    const out=createCanvas(w,h),ctx=out.getContext('2d');
+    if(mode==='grau' || region){ctx.filter='grayscale(1)';ctx.drawImage(raw,0,0);ctx.filter='none';}
+    else ctx.drawImage(raw,0,0);
+    if(region&&mode!=='grau'){
+      ctx.fillStyle=`rgba(255,255,255,${MASK_LIGHTEN_ALPHA})`;ctx.fillRect(0,0,w,h);
+      for(const geometry of highlightParts(region)){
+        ctx.save();
+        applyGeometryPath(ctx,geometry,(e,n)=>transformToBlock(l,total,x0,y0,e,n));
+        ctx.clip('evenodd');ctx.drawImage(raw,0,0);ctx.restore();
+      }
+    }
+    return out;
+  }
+  if(mode==='grau')return tonedGrayCanvas(raw,{brightness:1,contrast:1,highlight:1});
+  const out=createCanvas(w,h),ctx=out.getContext('2d');
+  if(!region){ctx.drawImage(raw,0,0);return out;}
+  const far=tonedGrayCanvas(raw,OUTSIDE_SOFTEN.far);
+  ctx.drawImage(far,0,0);
+  ctx.fillStyle=`rgba(255,255,255,${MASK_LIGHTEN_ALPHA})`;ctx.fillRect(0,0,w,h);
+  if(softenOutside){
+    const bandMask=regionBandMask(w,h,region,l,total,x0,y0,OUTSIDE_SOFTEN.bandMeters);
+    const near=tonedGrayCanvas(raw,OUTSIDE_SOFTEN.band);
+    const layer=createCanvas(w,h),lctx=layer.getContext('2d');
+    lctx.drawImage(near,0,0);
+    lctx.globalCompositeOperation='destination-in';lctx.drawImage(bandMask,0,0);lctx.globalCompositeOperation='source-over';
+    ctx.drawImage(layer,0,0);
+  }
+  const insideMask=regionFillMask(w,h,region,l,total,x0,y0);
+  const inside=createCanvas(w,h),ictx=inside.getContext('2d');
+  ictx.drawImage(raw,0,0);
+  ictx.globalCompositeOperation='destination-in';ictx.drawImage(insideMask,0,0);ictx.globalCompositeOperation='source-over';
+  ctx.drawImage(inside,0,0);
+  return out;
+}
 function transformToBlock(l,total,x0,y0,e,n){
   return [(e-l.b.minE)/l.groundW*total.width-x0,(l.b.maxN-n)/l.groundH*total.height-y0];
 }
@@ -68,25 +147,12 @@ export async function paintSourceBlock(ctx,source,rect,l,total,x0,y0,signal){
   return true;
 }
 /** If a canton or commune is selected: gray outside, full colour inside, including polygon holes. */
-export function colourizeBlock(raw,w,h,region,l,total,x0,y0,mode){
+export function colourizeBlock(raw,w,h,region,l,total,x0,y0,mode,{softenOutside=true}={}){
   if(mode!=='grau'&&!region)return raw;
-  const out=createCanvas(w,h),ctx=out.getContext('2d');
-  ctx.filter='grayscale(1)';ctx.drawImage(raw,0,0);ctx.filter='none';
-  if(region&&mode!=='grau'){
-    ctx.fillStyle=`rgba(255,255,255,${MASK_LIGHTEN_ALPHA})`;
-    ctx.fillRect(0,0,w,h);
-    // Union the highlighted shapes by rendering separate clips, avoiding
-    // evenodd cancellation where a lake overlaps the municipal polygon.
-    for(const geometry of highlightParts(region)){
-      ctx.save();
-      applyGeometryPath(ctx,geometry,(e,n)=>transformToBlock(l,total,x0,y0,e,n));
-      ctx.clip('evenodd');ctx.drawImage(raw,0,0);ctx.restore();
-    }
-  }
-  return out;
+  return composeMaskedRegion(raw,w,h,region,l,total,x0,y0,mode,softenOutside);
 }
 /** Open TIFFs by Range requests, then draw and embed one page at 508 dpi in 512x512 chunks. */
-export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,onProgress=()=>{},freshPdf,addAttribution,drawPdfOverlay=null,drawStreamOverlay=null,allowMissingOrtho=false,maxSources=12000,streamPdf=null}={}){
+export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,onProgress=()=>{},freshPdf,addAttribution,drawPdfOverlay=null,drawStreamOverlay=null,allowMissingOrtho=false,softenOutside=true,maxSources=12000,streamPdf=null}={}){
   if(!globalThis.GeoTIFF?.fromUrl)throw new Error('GeoTIFF.js nicht geladen. Internet/CDN prüfen.');
   if(!streamPdf&&!globalThis.jspdf?.jsPDF)throw new Error('PDF-Bibliothek nicht geladen.');
   const total=printPixels(l);
@@ -249,7 +315,7 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
         fill.drawImage(raw,0,0);raw=filled;
       }
       paintedBlocks++;
-      const out=colourizeBlock(raw,w,h,region,l,total,x0,y0,mode);
+      const out=colourizeBlock(raw,w,h,region,l,total,x0,y0,mode,{softenOutside});
       const pdfX=l.margin+x0/total.width*l.innerW;
       const pdfY=l.margin+y0/total.height*l.innerH;
       const pdfW=w/total.width*l.innerW,pdfH=h/total.height*l.innerH;

@@ -1,20 +1,20 @@
-import {PAPER,SOURCES,RESOLUTIONS,layout,tilePlan,resolutionZoom,tileSpan,enumerateTiles,tileUrl,toPaper} from './core.mjs?v=3.10';
-import {getHeightGrid,newHeightGrid,estimatedHeightTileCount} from './heights.mjs?v=3.10';
-import {computeContours,svgForContours} from './contours.mjs?v=3.10';
-import {choosePrintProduct,expectedNativeDpi,printPixels} from './printdata.mjs?v=3.10';
-import {cartographyForScale,cartographyDescription} from './cartography.mjs?v=3.10';
-import {CANTONS,searchRegions,getRegionGeometry,getAdjacentLakeGeometry,fitRegion,applyGeometryPath,highlightParts,simplifyGeometryForPreview} from './regions.mjs?v=3.10';
-import {createOriginalRasterPdf,colourizeBlock} from './rasterexport.mjs?v=3.10.5';
-import {wmsGetMapUrl,printedBlockBounds} from './mapservice.mjs?v=3.3';
-import {IncrementalA0Pdf,openLargePdfOutput} from './streamedpdf.mjs?v=3.10';
-import {ContourBookletPdf} from './contourbook.mjs?v=3.10';
-import {buildGameGrid,drawGameGridCanvas,drawGameGridPdf,drawGameGridStreaming,maskIncompleteCanvas,maskIncompletePdf,maskIncompleteStreaming,pointInFullGrid} from './grid.mjs?v=3.10';
-import {calculateRoute} from './routing.mjs?v=3.10';
-import {SPIELFARBEN,TRANSPORT,safeDrawing,drawingCount,drawingLength,drawGameDrawingCanvas,drawGameDrawingPdf,drawGameDrawingStreaming,findDrawingAt,drawingGridSvg} from './spiel.mjs?v=3.10';
+import {PAPER,SOURCES,RESOLUTIONS,layout,tilePlan,resolutionZoom,tileSpan,enumerateTiles,tileUrl,toPaper} from './core.mjs?v=3.11';
+import {getHeightGrid,newHeightGrid,estimatedHeightTileCount} from './heights.mjs?v=3.11';
+import {computeContours,svgForContours} from './contours.mjs?v=3.11';
+import {choosePrintProduct,expectedNativeDpi,printPixels} from './printdata.mjs?v=3.11';
+import {cartographyForScale,cartographyDescription} from './cartography.mjs?v=3.11';
+import {CANTONS,searchRegions,getRegionGeometry,getAdjacentLakeGeometry,fitRegion,applyGeometryPath,highlightParts,simplifyGeometryForPreview} from './regions.mjs?v=3.11';
+import {createOriginalRasterPdf,colourizeBlock} from './rasterexport.mjs?v=3.11';
+import {wmsGetMapUrl,printedBlockBounds} from './mapservice.mjs?v=3.11';
+import {IncrementalA0Pdf,openLargePdfOutput} from './streamedpdf.mjs?v=3.11';
+import {ContourBookletPdf} from './contourbook.mjs?v=3.11';
+import {buildGameGrid,drawGameGridCanvas,drawGameGridPdf,drawGameGridStreaming,maskIncompleteCanvas,maskIncompletePdf,maskIncompleteStreaming,pointInFullGrid} from './grid.mjs?v=3.11';
+import {calculateRoute} from './routing.mjs?v=3.11';
+import {SPIELFARBEN,TRANSPORT,safeDrawing,drawingCount,drawingLength,drawGameDrawingCanvas,drawGameDrawingPdf,drawGameDrawingStreaming,findDrawingAt,drawingGridSvg} from './spiel.mjs?v=3.11';
 
 const $=id=>document.getElementById(id);
 const sheet=$('sheet'),canvas=$('preview'),ctx=canvas.getContext('2d');
-const inputs=['paper','orientation','customWidth','customHeight','east','north','scale','mapStyle','margin','dpi','interval','sampling','stroke','majorEvery','gameGridStep'];
+const inputs=['paper','orientation','customWidth','customHeight','east','north','scale','mapStyle','margin','dpi','interval','sampling','stroke','majorEvery','gameGridStep','outsideSeamSoften'];
 const cache=new Map(),mapPreviewCache=new Map();let mode='karte',contourResult=null,contourLayout=null,aborter=null,renderTimer=null,working=false,selectedRegion=null;
 let regionGeneration=0,regionController=null,lakeController=null,searchController=null;
 const MASK_LIGHTEN_ALPHA=.26;
@@ -24,6 +24,14 @@ function previewParts(region){
   if(!region)return [];
   return highlightParts({geometry:region.previewGeometry||region.geometry,
     lakeGeometries:region.previewLakeGeometries||region.lakeGeometries||[]});
+}
+
+function scratchCanvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c;}
+function maskedPreviewImage(source,w,h,l){
+  if(!(selectedRegion&&mode!=='grau'))return source;
+  const raw=scratchCanvas(w,h),rctx=raw.getContext('2d');
+  rctx.drawImage(source,0,0,w,h);
+  return colourizeBlock(raw,w,h,selectedRegion,l,{width:w,height:h},0,0,mode,{softenOutside:$('outsideSeamSoften')?.checked!==false});
 }
 // Display-only viewport; it must never alter the LV95 export layout or paper scale.
 let geographyLocked=false;
@@ -302,24 +310,18 @@ function drawWmsPreview(l,style){
     ctx.fillStyle='#f0f2f5';ctx.fillRect(l.margin,l.margin,l.innerW,l.innerH);
     return;
   }
-  const showGrey=mode==='grau'||Boolean(selectedRegion);
-  if(showGrey){
+  if(mode==='grau'){
     ctx.filter='grayscale(1)';
     ctx.drawImage(entry.img,l.margin,l.margin,l.innerW,l.innerH);
     ctx.filter='none';
-    if(selectedRegion&&mode!=='grau'){
-      ctx.fillStyle=`rgba(255,255,255,${MASK_LIGHTEN_ALPHA})`;
-      ctx.fillRect(l.margin,l.margin,l.innerW,l.innerH);
-    }
-  }else ctx.drawImage(entry.img,l.margin,l.margin,l.innerW,l.innerH);
-  if(selectedRegion&&mode!=='grau'){
-    for(const geometry of previewParts(selectedRegion)){
-      ctx.save();
-      applyGeometryPath(ctx,geometry,(e,n)=>toPaper(l,e,n));
-      ctx.clip('evenodd');ctx.drawImage(entry.img,l.margin,l.margin,l.innerW,l.innerH);
-      ctx.restore();
-    }
+    return;
   }
+  if(selectedRegion){
+    const processed=maskedPreviewImage(entry.img,entry.width,entry.height,l);
+    ctx.drawImage(processed,l.margin,l.margin,l.innerW,l.innerH);
+    return;
+  }
+  ctx.drawImage(entry.img,l.margin,l.margin,l.innerW,l.innerH);
 }
 function draw(){
   renderTimer=null;
@@ -350,31 +352,19 @@ function draw(){
       const [x,y]=toPaper(l,tile.minE,tile.maxN),k=`${mode}:${style?.wmts||SOURCES[mode].id}:${z}:${tile.x}:${tile.y}`;
       const entry=previewTile(k,tileUrl(mode,z,tile.x,tile.y,l.scale,l.mapStyle));
       if(entry.state==='ready') {
-        if((selectedRegion && mode!=='grau') || mode==='grau'){
+        if(mode==='grau'){
           ctx.filter='grayscale(1)';
           ctx.drawImage(entry.img,x-.003,y-.003,size+.006,size+.006);
           ctx.filter='none';
-          if(mode!=='grau'){
-            ctx.fillStyle=`rgba(255,255,255,${MASK_LIGHTEN_ALPHA})`;
-            ctx.fillRect(x-.003,y-.003,size+.006,size+.006);
-          }
+        }else if(selectedRegion){
+          const raw=scratchCanvas(entry.img.naturalWidth||256,entry.img.naturalHeight||256),rctx=raw.getContext('2d');
+          rctx.drawImage(entry.img,0,0,raw.width,raw.height);
+          const part={geometry:selectedRegion.previewGeometry||selectedRegion.geometry,lakeGeometries:selectedRegion.previewLakeGeometries||selectedRegion.lakeGeometries||[]};
+          const processed=colourizeBlock(raw,raw.width,raw.height,part,{b:{minE:tile.minE,maxN:tile.maxN},groundW:span*1000,groundH:span*1000}, {width:raw.width,height:raw.height},0,0,mode,{softenOutside:$('outsideSeamSoften')?.checked!==false});
+          ctx.drawImage(processed,x-.003,y-.003,size+.006,size+.006);
         }else ctx.drawImage(entry.img,x-.003,y-.003,size+.006,size+.006);
-        ctx.filter='none';loaded++;}
+        loaded++;}
       else {missing++;ctx.fillStyle='#eaf0f6';ctx.fillRect(x,y,size,size);}
-    }
-    if(selectedRegion && mode!=='grau'){
-      // Each feature is a SEPARATE clipping pass: do not combine municipality
-      // and lakes with evenodd, because overlapping polygons would cancel.
-      for(const geometry of previewParts(selectedRegion)){
-        ctx.save();
-        applyGeometryPath(ctx,geometry,(e,n)=>toPaper(l,e,n));
-        ctx.clip('evenodd');
-        for(const tile of tiles){
-          const [x,y]=toPaper(l,tile.minE,tile.maxN),entry=cache.get(`${mode}:${style?.wmts||SOURCES[mode].id}:${z}:${tile.x}:${tile.y}`);
-          if(entry?.state==='ready')ctx.drawImage(entry.img,x-.003,y-.003,size+.006,size+.006);
-        }
-        ctx.restore();
-      }
     }
     if(missing&&missing===tiles.length&&tiles.every(t=>cache.get(`${mode}:${style?.wmts||SOURCES[mode].id}:${z}:${t.x}:${t.y}`)?.state==='error'))status('WMTS-Vorschau konnte nicht geladen werden. Internetzugang oder Zugriff auf swisstopo prüfen.','error');
     $('tileText').textContent=`WMTS: ${loaded}/${tiles.length} Kacheln · ${style?.label||'SWISSIMAGE'} · Zoom ${z}`;
@@ -495,7 +485,7 @@ async function pdfWmsMap(l,signal){
       const bmp=await createImageBitmap(new Blob([await response.arrayBuffer()],{type:mime}));
       const raw=document.createElement('canvas');raw.width=w;raw.height=h;
       raw.getContext('2d').drawImage(bmp,0,0,w,h);bmp.close?.();
-      const out=colourizeBlock(raw,w,h,selectedRegion,l,total,x0,y0,mode);
+      const out=colourizeBlock(raw,w,h,selectedRegion,l,total,x0,y0,mode,{softenOutside:$('outsideSeamSoften')?.checked!==false});
       const paperX=l.margin+x0/total.width*l.innerW,paperY=l.margin+y0/total.height*l.innerH;
       const paperW=w/total.width*l.innerW,paperH=h/total.height*l.innerH;
       pdf.addImage(out.toDataURL('image/jpeg',.97),'JPEG',paperX,paperY,paperW,paperH,undefined,'NONE');
@@ -647,6 +637,7 @@ async function downloadPdf(){
           const {nativeDpi,gapBlocks,fallbackBlocks}=await createOriginalRasterPdf(l,mode,selectedRegion,[...$('mapFiles').files],{
             signal,onProgress:s=>status(s),streamPdf:streamed,
             allowMissingOrtho:$('allowMissingOrtho').checked,
+            softenOutside:$('outsideSeamSoften')?.checked!==false,
             drawStreamOverlay:overlayStream
           });
           if(signal.aborted)throw abortErr();
@@ -661,7 +652,8 @@ async function downloadPdf(){
           signal,onProgress:s=>status(s),freshPdf,addAttribution,
           drawPdfOverlay:overlayPdf,
           drawStreamOverlay:overlayStream,
-          allowMissingOrtho:$('allowMissingOrtho').checked
+          allowMissingOrtho:$('allowMissingOrtho').checked,
+          softenOutside:$('outsideSeamSoften')?.checked!==false
         });
         if(signal.aborted)throw abortErr();
         pdf.save('Original_'+l.dpi+'dpi_'+fileStem()+'.pdf');
@@ -847,6 +839,7 @@ $('selectCanton').addEventListener('click',async()=>{
 });
 $('exportSource').addEventListener('change',()=>{syncAllowMissingOrtho();schedule();});
 $('allowMissingOrtho').addEventListener('change',()=>{$('allowMissingOrtho').dataset.touched='1';schedule();});
+$('outsideSeamSoften').addEventListener('change',schedule);
 $('gameGridEnabled').addEventListener('change',()=>{
   if(!$('gameGridEnabled').checked)$('gameGridFullCells').checked=false;
   $('gameGridFullCells').disabled=!$('gameGridEnabled').checked;

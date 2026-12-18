@@ -1,3 +1,7 @@
+## Version 3.11
+- Optische Kaschierung der Grenznaht ausserhalb des farbigen Gebiets: Schweizer Seite bleibt unverändert, ausserhalb wird die Graustufe in einer schmalen Übergangszone weicher und schneebedingte Kontraste werden reduziert.
+- Gilt für Vorschau und Druck.
+
 ## Version 3.10.5 – vollständiges Projekt / Startreparatur
 
 - **Startfehler behoben:** `rasterexport.mjs` bezieht `wmsGetMapUrl` korrekt aus `mapservice.mjs` (nicht aus `core.mjs`).

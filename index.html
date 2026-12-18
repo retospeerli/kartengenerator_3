@@ -10,7 +10,7 @@
 <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/geotiff@2.1.4-beta.1/dist-browser/geotiff.js"></script>
-<script type="module" src="./app.js?v=3.10.5"></script>
+<script type="module" src="./app.js?v=3.11"></script>
 </head>
 <body>
 <header class="topbar"><div class="brand"><span class="mark">CH</span><div><strong>Schweizer Kartengenerator</strong><small>Landeskarten · Luftbilder · Kartonreliefs</small></div></div><span class="version">Version 3.10.5 · GitHub Pages</span></header>
@@ -37,6 +37,7 @@
     </div>
     <div id="cantonArea" hidden><label>Kanton<select id="cantonSelect"></select></label><button id="selectCanton" class="secondary full">Kanton übernehmen</button></div>
     <label class="checkline"><input id="fitRegion" type="checkbox" checked> Ausgewähltes Gebiet auf der Karte einpassen</label>
+    <label class="checkline"><input id="outsideSeamSoften" type="checkbox" checked> Grenznaht ausserhalb des Farbgebiets optisch kaschieren (Schweizer Seite bleibt unverändert)</label>
     <p id="regionStatus" class="hint">Innerhalb vollfarbig, ausserhalb heller grau. Bei Gemeinden werden angrenzende Seen vollständig farbig hervorgehoben (auch bei Grenzverläufen im See). Grundlage: amtliche swissBOUNDARIES3D-Grenzen und swissTLM3D-Gewässer.</p>
     <button id="clearRegion" class="secondary full" hidden>Auswahl entfernen</button>
   </div></details>
@@ -141,6 +142,6 @@
   </details>
 </section>
 </main>
-<footer>Schweizer Kartengenerator · EPSG:2056 · © swisstopo für Kartendaten · Eigenständige Browser-App</footer>
+<footer>Schweizer Kartengenerator 3.11 · EPSG:2056 · © swisstopo für Kartendaten · Eigenständige Browser-App</footer>
 </body>
 </html>
