@@ -1,16 +1,16 @@
-import {PAPER,SOURCES,RESOLUTIONS,layout,tilePlan,resolutionZoom,tileSpan,enumerateTiles,tileUrl,toPaper} from './core.mjs?v=3.11';
-import {getHeightGrid,newHeightGrid,estimatedHeightTileCount} from './heights.mjs?v=3.11';
-import {computeContours,svgForContours} from './contours.mjs?v=3.11';
-import {choosePrintProduct,expectedNativeDpi,printPixels} from './printdata.mjs?v=3.11';
-import {cartographyForScale,cartographyDescription} from './cartography.mjs?v=3.11';
-import {CANTONS,searchRegions,getRegionGeometry,getAdjacentLakeGeometry,fitRegion,applyGeometryPath,highlightParts,simplifyGeometryForPreview} from './regions.mjs?v=3.11';
-import {createOriginalRasterPdf,colourizeBlock} from './rasterexport.mjs?v=3.11';
-import {wmsGetMapUrl,printedBlockBounds} from './mapservice.mjs?v=3.11';
-import {IncrementalA0Pdf,openLargePdfOutput} from './streamedpdf.mjs?v=3.11';
-import {ContourBookletPdf} from './contourbook.mjs?v=3.11';
-import {buildGameGrid,drawGameGridCanvas,drawGameGridPdf,drawGameGridStreaming,maskIncompleteCanvas,maskIncompletePdf,maskIncompleteStreaming,pointInFullGrid} from './grid.mjs?v=3.11';
-import {calculateRoute} from './routing.mjs?v=3.11';
-import {SPIELFARBEN,TRANSPORT,safeDrawing,drawingCount,drawingLength,drawGameDrawingCanvas,drawGameDrawingPdf,drawGameDrawingStreaming,findDrawingAt,drawingGridSvg} from './spiel.mjs?v=3.11';
+import {PAPER,SOURCES,RESOLUTIONS,layout,tilePlan,resolutionZoom,tileSpan,enumerateTiles,tileUrl,toPaper} from './core.mjs?v=3.12';
+import {getHeightGrid,newHeightGrid,estimatedHeightTileCount} from './heights.mjs?v=3.12';
+import {computeContours,svgForContours} from './contours.mjs?v=3.12';
+import {choosePrintProduct,expectedNativeDpi,printPixels} from './printdata.mjs?v=3.12';
+import {cartographyForScale,cartographyDescription} from './cartography.mjs?v=3.12';
+import {CANTONS,searchRegions,getRegionGeometry,getAdjacentLakeGeometry,getCountryGeometry,fitRegion,applyGeometryPath,highlightParts,simplifyGeometryForPreview} from './regions.mjs?v=3.12';
+import {createOriginalRasterPdf,colourizeBlock} from './rasterexport.mjs?v=3.12';
+import {wmsGetMapUrl,printedBlockBounds} from './mapservice.mjs?v=3.12';
+import {IncrementalA0Pdf,openLargePdfOutput} from './streamedpdf.mjs?v=3.12';
+import {ContourBookletPdf} from './contourbook.mjs?v=3.12';
+import {buildGameGrid,drawGameGridCanvas,drawGameGridPdf,drawGameGridStreaming,maskIncompleteCanvas,maskIncompletePdf,maskIncompleteStreaming,pointInFullGrid} from './grid.mjs?v=3.12';
+import {calculateRoute} from './routing.mjs?v=3.12';
+import {SPIELFARBEN,TRANSPORT,safeDrawing,drawingCount,drawingLength,drawGameDrawingCanvas,drawGameDrawingPdf,drawGameDrawingStreaming,findDrawingAt,drawingGridSvg} from './spiel.mjs?v=3.12';
 
 const $=id=>document.getElementById(id);
 const sheet=$('sheet'),canvas=$('preview'),ctx=canvas.getContext('2d');
@@ -214,6 +214,7 @@ function syncAllowMissingOrtho(){
   const eligible=mode==='luftbild'&&$('exportSource').value==='original';
   $('allowMissingOrthoArea').hidden=!eligible;
   $('allowMissingOrtho').disabled=!eligible;
+  $('outsideSeamSoften').disabled=!eligible;
   if(eligible && !$('allowMissingOrtho').dataset.touched){ $('allowMissingOrtho').checked=true; }
 }
 function updateContourPdfLabel(){
@@ -356,11 +357,11 @@ function draw(){
           ctx.filter='grayscale(1)';
           ctx.drawImage(entry.img,x-.003,y-.003,size+.006,size+.006);
           ctx.filter='none';
-        }else if(selectedRegion){
+        }else if(selectedRegion&&mode==='luftbild'){
           const raw=scratchCanvas(entry.img.naturalWidth||256,entry.img.naturalHeight||256),rctx=raw.getContext('2d');
           rctx.drawImage(entry.img,0,0,raw.width,raw.height);
-          const part={geometry:selectedRegion.previewGeometry||selectedRegion.geometry,lakeGeometries:selectedRegion.previewLakeGeometries||selectedRegion.lakeGeometries||[]};
-          const processed=colourizeBlock(raw,raw.width,raw.height,part,{b:{minE:tile.minE,maxN:tile.maxN},groundW:span*1000,groundH:span*1000}, {width:raw.width,height:raw.height},0,0,mode,{softenOutside:$('outsideSeamSoften')?.checked!==false});
+          const local={...selectedRegion,countryGeometry:selectedRegion.previewCountryGeometry||selectedRegion.countryGeometry};
+          const processed=colourizeBlock(raw,raw.width,raw.height,local,{b:{minE:tile.minE,maxN:tile.maxN},groundW:span*1000,groundH:span*1000},{width:raw.width,height:raw.height},0,0,mode);
           ctx.drawImage(processed,x-.003,y-.003,size+.006,size+.006);
         }else ctx.drawImage(entry.img,x-.003,y-.003,size+.006,size+.006);
         loaded++;}
@@ -485,7 +486,7 @@ async function pdfWmsMap(l,signal){
       const bmp=await createImageBitmap(new Blob([await response.arrayBuffer()],{type:mime}));
       const raw=document.createElement('canvas');raw.width=w;raw.height=h;
       raw.getContext('2d').drawImage(bmp,0,0,w,h);bmp.close?.();
-      const out=colourizeBlock(raw,w,h,selectedRegion,l,total,x0,y0,mode,{softenOutside:$('outsideSeamSoften')?.checked!==false});
+      const out=colourizeBlock(raw,w,h,selectedRegion,l,total,x0,y0,mode);
       const paperX=l.margin+x0/total.width*l.innerW,paperY=l.margin+y0/total.height*l.innerH;
       const paperW=w/total.width*l.innerW,paperH=h/total.height*l.innerH;
       pdf.addImage(out.toDataURL('image/jpeg',.97),'JPEG',paperX,paperY,paperW,paperH,undefined,'NONE');
@@ -524,20 +525,12 @@ async function pdfMap(l,signal){
     }));
     for(const {tile,buffer} of loaded){
       const [x,y]=toPaper(l,tile.minE,tile.maxN);
-      if(selectedRegion || mode==='grau'){
+      if(mode==='grau'||selectedRegion){
         const bitmap=await createImageBitmap(new Blob([buffer],{type:'image/jpeg'}));
         const base=document.createElement('canvas');base.width=256;base.height=256;
         const bctx=base.getContext('2d');bctx.drawImage(bitmap,0,0,256,256);bitmap.close?.();
-        const composited=document.createElement('canvas');composited.width=256;composited.height=256;
-        const cctx=composited.getContext('2d');cctx.filter='grayscale(1)';cctx.drawImage(base,0,0);cctx.filter='none';
-        if(selectedRegion && mode!=='grau'){
-          cctx.fillStyle=`rgba(255,255,255,${MASK_LIGHTEN_ALPHA})`;cctx.fillRect(0,0,256,256);
-          for(const geometry of highlightParts(selectedRegion)){
-            cctx.save();
-            applyGeometryPath(cctx,geometry,(e,n)=>[(e-tile.minE)/plan.resolution,(tile.maxN-n)/plan.resolution]);
-            cctx.clip('evenodd');cctx.drawImage(base,0,0);cctx.restore();
-          }
-        }
+        const local=selectedRegion?{...selectedRegion,countryGeometry:selectedRegion.previewCountryGeometry||selectedRegion.countryGeometry}:null;
+        const composited=colourizeBlock(base,256,256,local,{b:{minE:tile.minE,maxN:tile.maxN},groundW:span*1000,groundH:span*1000},{width:256,height:256},0,0,mode);
         pdf.addImage(composited.toDataURL('image/jpeg',.97),'JPEG',x,y,size,size,undefined,'FAST');
       }else pdf.addImage(buffer,'JPEG',x,y,size,size,undefined,'FAST');
     }
@@ -777,7 +770,14 @@ async function assignRegion(record,kind){
     // Apply immediately. No second API call is required before displaying Scuol.
     const selection={name:record.name,kind,geometry,
       previewGeometry:simplifyGeometryForPreview(geometry,3),
-      lakeGeometries:[],previewLakeGeometries:[],lakeNames:[],lakesPending:kind==='gemeinde'};
+      lakeGeometries:[],previewLakeGeometries:[],lakeNames:[],lakesPending:kind==='gemeinde',
+      countryGeometry:null,previewCountryGeometry:null};
+    try{
+      const country=await getCountryGeometry(controller.signal);
+      if(gen!==regionGeneration||controller.signal.aborted||$('regionType').value!==kind)return;
+      selection.countryGeometry=country;
+      selection.previewCountryGeometry=simplifyGeometryForPreview(country,8);
+    }catch(e){console.warn('Landesgrenze konnte nicht geladen werden:',e);}
     selectedRegion=selection;
     $('clearRegion').hidden=false;$('regionResults').hidden=true;
     if($('fitRegion').checked){

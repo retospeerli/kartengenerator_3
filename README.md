@@ -1,6 +1,16 @@
-## Version 3.11
-- Optische Kaschierung der Grenznaht ausserhalb des farbigen Gebiets: Schweizer Seite bleibt unverändert, ausserhalb wird die Graustufe in einer schmalen Übergangszone weicher und schneebedingte Kontraste werden reduziert.
-- Gilt für Vorschau und Druck.
+## Version 3.12
+- Luftbild-Dreiteilung: gewähltes Gebiet farbig, übrige Schweiz in den bisherigen Graustufen, Ausland ab Landesgrenze heller und kontrastärmer.
+- Die Auslandsdarstellung wird an der Landesgrenze und nicht an der Gemeindegrenze gesteuert.
+- Vorschau, WMTS-Schnelldruck und Originaldruck verhalten sich gleich.
+
+## Version 3.11.1 – Luftbild-Farben geschützt
+- Fehler von 3.11 behoben: Nie das Luftbild ausserhalb der ausgewählten Gemeinde grau färben.
+- Luftbildvorschau wird unverändert von swisstopo dargestellt.
+- Im SWISSIMAGE-Originaldruck wird ausschliesslich das als Lückenfüller geladene WMS-Bild tonal angepasst (Kontrast/Schnee, 500-m-Zone an Originalabdeckung). Die ursprünglichen GeoTIFF-Bildpixel bleiben unberührt und werden darüber gerendert.
+- Karte grau und Gemeinde-Hervorhebung auf Landeskarten bleiben erhalten.
+
+## Version 3.11 (ersetzt durch 3.11.1)
+- Die Gebietsmaske wurde fälschlich auf das gesamte Luftbild angewendet; in 3.11.1 korrigiert.
 
 ## Version 3.10.5 – vollständiges Projekt / Startreparatur
 

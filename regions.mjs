@@ -7,6 +7,7 @@ export const WATER_LAYER='ch.swisstopo.swisstlm3d-gewaessernetz';
 // The federal BAFU lake layer provides actual *areas*, unlike many
 // swissTLM3D Gewaessernetz features, which are lake shore *lines*.
 export const LAKE_AREA_LAYER='ch.bafu.vec25-seen';
+export const LAND_LAYER='ch.swisstopo.swissboundaries3d-land-flaeche.fill';
 export const CANTONS=Object.freeze([
  ['AG','Aargau'],['AI','Appenzell Innerrhoden'],['AR','Appenzell Ausserrhoden'],
  ['BE','Bern'],['BL','Basel-Landschaft'],['BS','Basel-Stadt'],['FR','Freiburg'],
@@ -22,6 +23,26 @@ const key=s=>clean(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLo
 const LAKE_MIN_AREA_M2=50000;
 function isCurrent(v){return v===true||v===1||v==='true'||v==='1';}
 function isOld(v){return v===false||v===0||v==='false'||v==='0';}
+
+let countryGeometryPromise=null;
+export function getCountryGeometry(signal){
+  if(countryGeometryPromise)return countryGeometryPromise;
+  const ids=[0,1,2,3,4,5];
+  countryGeometryPromise=(async()=>{
+    let lastError=null;
+    for(const id of ids){
+      try{
+        const u=`${API}MapServer/${LAND_LAYER}/${encodeURIComponent(id)}?sr=2056&geometryFormat=geojson&returnGeometry=true`;
+        const data=await jsonRequest(u,signal);
+        const feature=data.feature||data.features?.[0]||data;
+        const geom=normalizeGeometry(feature.geometry);
+        if((geom?.bounds?.maxE-geom?.bounds?.minE)>100000&&(geom?.bounds?.maxN-geom?.bounds?.minN)>100000)return geom;
+      }catch(e){lastError=e;}
+    }
+    throw lastError||new Error('Landesgrenze konnte nicht geladen werden.');
+  })();
+  return countryGeometryPromise;
+}
 
 export function normalizeGeometry(g){
   if(!g||!['Polygon','MultiPolygon'].includes(g.type))throw new Error('Grenzdaten sind keine Polygongeometrie.');

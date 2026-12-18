@@ -10,10 +10,10 @@
 <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/geotiff@2.1.4-beta.1/dist-browser/geotiff.js"></script>
-<script type="module" src="./app.js?v=3.11"></script>
+<script type="module" src="./app.js?v=3.12"></script>
 </head>
 <body>
-<header class="topbar"><div class="brand"><span class="mark">CH</span><div><strong>Schweizer Kartengenerator</strong><small>Landeskarten · Luftbilder · Kartonreliefs</small></div></div><span class="version">Version 3.10.5 · GitHub Pages</span></header>
+<header class="topbar"><div class="brand"><span class="mark">CH</span><div><strong>Schweizer Kartengenerator</strong><small>Landeskarten · Luftbilder · Kartonreliefs</small></div></div><span class="version">Version 3.11.1 · GitHub Pages</span></header>
 <main class="shell">
 <aside class="settings">
   <details class="settings-panel"><summary><h2><span class="step">1</span> Kartentyp</h2></summary><div class="settings-panel-body">
@@ -37,8 +37,7 @@
     </div>
     <div id="cantonArea" hidden><label>Kanton<select id="cantonSelect"></select></label><button id="selectCanton" class="secondary full">Kanton übernehmen</button></div>
     <label class="checkline"><input id="fitRegion" type="checkbox" checked> Ausgewähltes Gebiet auf der Karte einpassen</label>
-    <label class="checkline"><input id="outsideSeamSoften" type="checkbox" checked> Grenznaht ausserhalb des Farbgebiets optisch kaschieren (Schweizer Seite bleibt unverändert)</label>
-    <p id="regionStatus" class="hint">Innerhalb vollfarbig, ausserhalb heller grau. Bei Gemeinden werden angrenzende Seen vollständig farbig hervorgehoben (auch bei Grenzverläufen im See). Grundlage: amtliche swissBOUNDARIES3D-Grenzen und swissTLM3D-Gewässer.</p>
+    <p id="regionStatus" class="hint">Nur bei Landeskarten: Innerhalb vollfarbig, ausserhalb heller grau. Luftbilder bleiben grundsätzlich farbig. Bei Gemeinden werden angrenzende Seen vollständig farbig hervorgehoben (auch bei Grenzverläufen im See). Grundlage: amtliche swissBOUNDARIES3D-Grenzen und swissTLM3D-Gewässer.</p>
     <button id="clearRegion" class="secondary full" hidden>Auswahl entfernen</button>
   </div></details>
   <details class="settings-panel"><summary><h2><span class="step">4</span> Format und Massstab</h2></summary><div class="settings-panel-body">
@@ -116,6 +115,8 @@
       <div class="export-gap-choice" id="allowMissingOrthoArea" hidden>
         <label class="checkline"><input id="allowMissingOrtho" type="checkbox" checked> Bei fehlenden SWISSIMAGE-Originaldaten swisstopo-Bilddienst ergänzen; Restlücken nötigenfalls weiss lassen</label>
         <p class="hint">Für grenzüberschreitende Ausschnitte, z. B. Scuol/A0. Vorhandene Orthofotos bleiben unverändert, nicht verfügbare Gebiete werden weiss statt mit erfundenen Luftbildern gefüllt. Ohne Häkchen wird wie bisher bei jeder Datenlücke abgebrochen. Im PDF wird die Lücke gekennzeichnet.</p>
+        <label class="checkline"><input id="outsideSeamSoften" type="checkbox" checked> Nur ergänzte SWISSIMAGE-Ersatzbilder angleichen (Schweizer Original-Luftbilder unverändert)</label>
+        <p class="hint">Wirkt nur auf den SWISSIMAGE-Original-PDF-Export mit WMS-Ergänzung: Schnee und Kontrast im ergänzten Bild werden gedämpft, mit rund 500 m Übergangszone auf der Ersatzbildseite. Die WMTS-Vorschau bleibt unverändert und vollständig farbig.</p>
       </div>
       <label class="upload">Optional: eigene Original-GeoTIFFs in LV95
         <input id="mapFiles" type="file" accept=".tif,.tiff,image/tiff" multiple></label>
@@ -135,13 +136,13 @@
   <div class="messages" id="messages" role="status" aria-live="polite">Bereit.</div>
   <details class="info"><summary>Hinweise zur Genauigkeit, swisstopo und Papierreliefs</summary>
     <p><strong>Druckmassstab und swisstopo-Kartenlayout:</strong> Der Druckmassstab bestimmt die tatsächliche Kartenbreite und den nachmessbaren Abstand (immer im Massstab 1:x bei Druck mit 100 %). Das unabhängig wählbare Kartenlayout bestimmt die verwendete swisstopo-Serie (LK10, LK25, LK50, LK100, LK200, LK500, LK1000). Die Vorschau und der WMS-Druck verwenden den ausgewählten Layer, der Originaldruck die entsprechende Raster-Quelle. Beispielsweise kann LK25 bei 1:5'000 ausgedruckt werden: 1 cm entspricht 50 m; Schrift und Signaturen sind gegenüber der Original-LK25 fünfmal so gross, ohne dass neue Detailinformationen entstehen. Bei Automatisch bleibt die bisherige Layoutwahl erhalten.</p>
-    <p>Die Landeskarten-Vorschau verwendet WMS mit der festen Kartenserie; die Luftbildvorschau verwendet WMTS. Der Standarddruckexport verwendet dagegen die originalen Swiss Map Raster-GeoTIFFs (KREL) bzw. SWISSIMAGE-COGs, in 512-Pixel-Blöcken auf einer PDF-Seite im exakt gewählten Papierformat. Fehlen bei SWISSIMAGE einzelne Originalbereiche – etwa im angrenzenden Ausland – ergänzt die App diese optional mit dem swisstopo-Bilddienst; verbleibende Restlücken werden weiss markiert. Die Originalkarten haben bei ihrer jeweiligen Nennmassstäblichkeit 508 dpi. Bei abweichendem Druckmassstab kann die effektive Quellenauflösung davon abweichen. A0 mit 508 dpi bleibt rechen- und downloadintensiv, die PDF-Datei wird jedoch direkt gespeichert; der komplette Ausdruck wird nicht im Arbeitsspeicher gesammelt. Der alternative Kartendienst-Export besitzt keine garantierte 508-dpi-Quellenqualität.</p>
+    <p>Die Landeskarten-Vorschau verwendet WMS mit der festen Kartenserie; die Luftbildvorschau verwendet WMTS. Der Standarddruckexport verwendet dagegen die originalen Swiss Map Raster-GeoTIFFs (KREL) bzw. SWISSIMAGE-COGs, in 512-Pixel-Blöcken auf einer PDF-Seite im exakt gewählten Papierformat. Fehlen bei SWISSIMAGE einzelne Originalbereiche – etwa im angrenzenden Ausland – ergänzt die App diese optional mit dem swisstopo-Bilddienst. Auf Wunsch wird ausschliesslich dieses Ersatzbild tonal angepasst; alle Original-SWISSIMAGE-Pixel und die Luftbild-Vorschau bleiben farbig und unverändert. Verbleibende Restlücken werden weiss markiert. Die Originalkarten haben bei ihrer jeweiligen Nennmassstäblichkeit 508 dpi. Bei abweichendem Druckmassstab kann die effektive Quellenauflösung davon abweichen. A0 mit 508 dpi bleibt rechen- und downloadintensiv, die PDF-Datei wird jedoch direkt gespeichert; der komplette Ausdruck wird nicht im Arbeitsspeicher gesammelt. Der alternative Kartendienst-Export besitzt keine garantierte 508-dpi-Quellenqualität.</p>
     <p>Der Auswahlmodus verwendet die amtliche Polygongeometrie von swissBOUNDARIES3D (LV95). Vollfarbe innerhalb des Kantons bzw. der politischen Gemeinde, ausserhalb heller Graustufen; Löcher in den Grenzpolygonen werden berücksichtigt. Bei Gemeinden werden angrenzende Seen anhand amtlicher Seeflächen (BAFU/VECTOR25) und, soweit verfügbar, swissTLM3D-Geometrien zusätzlich farbig hervorgehoben. Die Polygone werden in separaten Durchgängen kombiniert, damit Überlappungen nicht fälschlich ausgegraut werden. Die VECTOR25-Seeflächen sind älter als die aktuelle swissTLM3D-Karte; für Drucke mit vermessungstechnischer Anforderung Seeumrisse prüfen. Die Maskierung wird in der Druckausgabe angewendet.</p>
     <p>Im Höhenlinienmodus werden Höhenlinien aus swissALTI³D und nicht aus farbigen Kartenbildern abgeleitet. SVG und PDF sind Vektorausgaben; im ZIP liegt pro Höhenstufe eine eigene SVG-Datei. Optional erstellt das PDF-Büchlein ein erstes Blatt mit allen Höhenlinien und danach pro Höhe eine eigene, massstäbliche Vektorseite. Auf jedem Blatt wird der Relief-Rand eingezeichnet, auf den Folgeseiten nur zusätzlich die Höhenzahl. Randberührende Konturen können offen sein; sie sind keine automatisch geschlossenen CAD-Schnittpolygone. Für Schichtreliefs sind die Linien als Schnitt-/Sägeschablonen bestimmt.</p>
     <p>Datenquelle: © swisstopo. GitHub Pages benötigt Internetzugang zu swisstopo und den externen JS-Bibliotheken. Die Hochauflösung verwendet HTTP-Range-Zugriffe auf COG-Dateien. Bei der ersten Nutzung die Dateigrösse und Druckmassstäblichkeit auf einem A4-Testausdruck verifizieren.</p>
   </details>
 </section>
 </main>
-<footer>Schweizer Kartengenerator 3.11 · EPSG:2056 · © swisstopo für Kartendaten · Eigenständige Browser-App</footer>
+<footer>Schweizer Kartengenerator 3.12 · EPSG:2056 · © swisstopo für Kartendaten · Eigenständige Browser-App</footer>
 </body>
 </html>
