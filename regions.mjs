@@ -3,11 +3,11 @@
  * Deshalb darf layerBodId NICHT zwingend verlangt werden. */
 export const MUNICIPAL_LAYER='ch.swisstopo.swissboundaries3d-gemeinde-flaeche.fill';
 export const CANTON_LAYER='ch.swisstopo.swissboundaries3d-kanton-flaeche.fill';
+export const SWISS_LAND_LAYER='ch.swisstopo.swissboundaries3d-land-flaeche.fill';
 export const WATER_LAYER='ch.swisstopo.swisstlm3d-gewaessernetz';
 // The federal BAFU lake layer provides actual *areas*, unlike many
 // swissTLM3D Gewaessernetz features, which are lake shore *lines*.
 export const LAKE_AREA_LAYER='ch.bafu.vec25-seen';
-export const LAND_LAYER='ch.swisstopo.swissboundaries3d-land-flaeche.fill';
 export const CANTONS=Object.freeze([
  ['AG','Aargau'],['AI','Appenzell Innerrhoden'],['AR','Appenzell Ausserrhoden'],
  ['BE','Bern'],['BL','Basel-Landschaft'],['BS','Basel-Stadt'],['FR','Freiburg'],
@@ -23,25 +23,6 @@ const key=s=>clean(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLo
 const LAKE_MIN_AREA_M2=50000;
 function isCurrent(v){return v===true||v===1||v==='true'||v==='1';}
 function isOld(v){return v===false||v===0||v==='false'||v==='0';}
-
-// The official country feature is identified by the ISO-like ID "CH",
-// NOT by a sequential integer. Cache successful results; retry on errors.
-let countryGeometryPromise=null;
-export function getCountryGeometry(){
-  if(countryGeometryPromise)return countryGeometryPromise;
-  const url=`${API}MapServer/${LAND_LAYER}/CH?sr=2056&geometryFormat=geojson&returnGeometry=true`;
-  const pending=(async()=>{
-    const data=await jsonRequest(url,undefined,16000);
-    const feature=data.feature||data.features?.[0]||data;
-    const geometry=normalizeGeometry(feature.geometry);
-    if((geometry.bounds.maxE-geometry.bounds.minE)<150000||
-       (geometry.bounds.maxN-geometry.bounds.minN)<100000)
-      throw new Error('swisstopo lieferte keine vollständige Schweizer Landesfläche.');
-    return geometry;
-  })();
-  countryGeometryPromise=pending.catch(error=>{countryGeometryPromise=null;throw error;});
-  return countryGeometryPromise;
-}
 
 export function normalizeGeometry(g){
   if(!g||!['Polygon','MultiPolygon'].includes(g.type))throw new Error('Grenzdaten sind keine Polygongeometrie.');
@@ -411,6 +392,22 @@ export async function getRegionGeometry(id,kind='gemeinde',signal){
   const data=await jsonRequest(u,signal);
   const feature=data.feature||data.features?.[0]||data;
   return normalizeGeometry(feature.geometry);
+}
+/** Official swisstopo national polygon (feature ID CH, EPSG:2056).
+ * Shared, non-blocking lookup. Failure does not affect municipality selection.
+ */
+let swissLandGeometry=null,swissLandPromise=null;
+export function getSwissLandGeometry(){
+  if(swissLandGeometry)return Promise.resolve(swissLandGeometry);
+  if(!swissLandPromise){
+    const url=`${API}MapServer/${SWISS_LAND_LAYER}/CH?sr=2056&geometryFormat=geojson&returnGeometry=true`;
+    swissLandPromise=jsonRequest(url).then(data=>{
+      const feature=data.feature||data.features?.[0]||data;
+      swissLandGeometry=normalizeGeometry(feature.geometry);
+      return swissLandGeometry;
+    }).finally(()=>{swissLandPromise=null;});
+  }
+  return swissLandPromise;
 }
 /** Find lakes in the background. At most three simultaneous identify requests,
  * timeout for each request, progress reporting and cancellation on a new choice.

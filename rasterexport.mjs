@@ -1,16 +1,9 @@
-import {toPaper} from './core.mjs?v=3.11';
-import {wmsGetMapUrl} from './mapservice.mjs?v=3.11';
-import {choosePrintProduct,discoverPrintAssets,printPixels,expectedNativeDpi,verifyTileCoverage} from './printdata.mjs?v=3.11';
-import {applyGeometryPath,highlightParts} from './regions.mjs?v=3.13';
+import {toPaper} from './core.mjs?v=3.3';
+import {wmsGetMapUrl} from './mapservice.mjs?v=3.3';
+import {renderAerialZones} from './luftbildzonen.mjs?v=3.10.4-farbfix';
+import {choosePrintProduct,discoverPrintAssets,printPixels,expectedNativeDpi,verifyTileCoverage} from './printdata.mjs?v=3.3';
+import {applyGeometryPath,highlightParts} from './regions.mjs?v=3.3';
 const MASK_LIGHTEN_ALPHA=.26;
-
-/** Confirm missing objects only (not network, access or decoding errors). */
-function isUnavailableCog(error){
-  const status=Number(error?.status ?? error?.statusCode ?? error?.response?.status);
-  if(status===404||status===410)return true;
-  const msg=String(error?.message||error||'');
-  return /\b(?:HTTP|status|response|code)\s*[:=-]?\s*(?:404|410)\b|\b(?:404\s+Not Found|410\s+Gone)\b/i.test(msg);
-}
 
 
 async function fetchSwissimageFallback(bounds,w,h,signal){
@@ -21,7 +14,6 @@ async function fetchSwissimageFallback(bounds,w,h,signal){
   const bmp=await createImageBitmap(blob);
   const c=createCanvas(w,h),ctx=c.getContext('2d');
   ctx.drawImage(bmp,0,0,w,h);
-  bmp.close?.();
   return c;
 }
 function intersection(a,b){
@@ -31,136 +23,6 @@ function intersection(a,b){
 }
 function sourceBounds(bb){return {minE:bb[0],minN:bb[1],maxE:bb[2],maxN:bb[3]};}
 function createCanvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c;}
-/** Three mutually exclusive image zones, determined by official LV95 polygons:
- *  1 selected municipality/canton: original colour
- *  2 Switzerland outside selection: the original gray + .26 white veil
- *  3 foreign territory: lightened, reduced contrast, with 700m foreign-side ramp
- * The selected region is drawn independently of the country lookup.
- * The source image and its Swiss colour pixels are NEVER modified in-place.
- */
-export function aerialZoneColour(v,zone,foreignDistance=700,blendEnabled=true){
-  const lum=0.2126*v[0]+0.7152*v[1]+0.0722*v[2];
-  if(zone==='selected')return v.slice(0,3);
-  if(zone==='swiss'){
-    const grey=Math.max(0,Math.min(255,Math.round(lum+(255-lum)*MASK_LIGHTEN_ALPHA)));
-    return [grey,grey,grey];
-  }
-  // 700m gradient *inside foreign territory only*. White snow is damped.
-  const t=blendEnabled?Math.max(0,Math.min(1,foreignDistance/700)):1;
-  const smooth=t*t*(3-2*t);
-  const contrast=.60+(.76-.60)*smooth;
-  const bright=44+(42-44)*smooth;
-  const highlight=.44+(.60-.44)*smooth;
-  let gray=128+(lum-128)*contrast+bright;
-  if(gray>204)gray=204+(gray-204)*highlight;
-  gray=Math.max(0,Math.min(255,Math.round(gray)));
-  return [gray,gray,gray];
-}
-function makeGeometryMask(w,h,geometry,l,total,x0,y0){
-  const mask=createCanvas(w,h),ctx=mask.getContext('2d');
-  ctx.fillStyle='#fff';
-  applyGeometryPath(ctx,geometry,(e,n)=>transformToBlock(l,total,x0,y0,e,n));
-  ctx.fill('evenodd');
-  return ctx.getImageData(0,0,w,h).data;
-}
-// Boundary-indexed distance to the real LV95 land polygon. A separate
-// 512-pixel PDF block may lie completely outside Switzerland but be only
-// 20 metres from its border: local-only mask distance creates visible seams
-// at BLOCK EDGES. The shared map-coordinate index avoids those artefacts.
-const borderIndexCache=new WeakMap();
-const BORDER_CELL=4000;
-function countryBorderIndex(geometry){
-  let index=borderIndexCache.get(geometry);if(index)return index;
-  const cells=new Map(),segments=[];
-  for(const poly of geometry.coordinates)for(const ring of poly){
-    for(let i=1;i<ring.length;i++){
-      const [a,b]=[ring[i-1],ring[i]];
-      const seg={ax:a[0],ay:a[1],bx:b[0],by:b[1],
-        minE:Math.min(a[0],b[0]),maxE:Math.max(a[0],b[0]),
-        minN:Math.min(a[1],b[1]),maxN:Math.max(a[1],b[1])};
-      const id=segments.push(seg)-1;
-      for(let cy=Math.floor(seg.minN/BORDER_CELL);cy<=Math.floor(seg.maxN/BORDER_CELL);cy++)
-        for(let cx=Math.floor(seg.minE/BORDER_CELL);cx<=Math.floor(seg.maxE/BORDER_CELL);cx++){
-          const key=`${cx},${cy}`;
-          if(!cells.has(key))cells.set(key,[]);
-          cells.get(key).push(id);
-        }
-    }
-  }
-  index={cells,segments};borderIndexCache.set(geometry,index);return index;
-}
-function segmentsAroundBlock(geometry,rect,limit){
-  const {cells,segments}=countryBorderIndex(geometry),ids=new Set();
-  for(let cy=Math.floor((rect.minN-limit)/BORDER_CELL);cy<=Math.floor((rect.maxN+limit)/BORDER_CELL);cy++)
-    for(let cx=Math.floor((rect.minE-limit)/BORDER_CELL);cx<=Math.floor((rect.maxE+limit)/BORDER_CELL);cx++)
-      for(const id of cells.get(`${cx},${cy}`)||[])ids.add(id);
-  return [...ids].map(id=>segments[id]).filter(s=>
-    s.maxE+limit>=rect.minE&&s.minE-limit<=rect.maxE&&
-    s.maxN+limit>=rect.minN&&s.minN-limit<=rect.maxN);
-}
-function pointSegmentDistance(e,n,s){
-  const dx=s.bx-s.ax,dy=s.by-s.ay,length=dx*dx+dy*dy;
-  const t=length?Math.max(0,Math.min(1,((e-s.ax)*dx+(n-s.ay)*dy)/length)):0;
-  return Math.hypot(e-(s.ax+t*dx),n-(s.ay+t*dy));
-}
-function borderDistanceGrid(geometry,l,total,x0,y0,w,h,range=700){
-  if(!geometry)return null;
-  const rect={minE:l.b.minE+x0/total.width*l.groundW,
-    maxE:l.b.minE+(x0+w)/total.width*l.groundW,
-    maxN:l.b.maxN-y0/total.height*l.groundH,
-    minN:l.b.maxN-(y0+h)/total.height*l.groundH};
-  const segments=segmentsAroundBlock(geometry,rect,range);
-  if(!segments.length)return null;
-  const step=16,nx=Math.ceil(w/step),ny=Math.ceil(h/step),values=new Float32Array((nx+1)*(ny+1));
-  for(let gy=0;gy<=ny;gy++)for(let gx=0;gx<=nx;gx++){
-    const xx=Math.min(w,gx*step),yy=Math.min(h,gy*step);
-    const e=l.b.minE+(x0+xx)/total.width*l.groundW;
-    const n=l.b.maxN-(y0+yy)/total.height*l.groundH;
-    let d=range;
-    for(const seg of segments){
-      const candidate=pointSegmentDistance(e,n,seg);
-      if(candidate<d)d=candidate;
-      if(d===0)break;
-    }
-    values[gy*(nx+1)+gx]=d;
-  }
-  return {values,nx,step,w,h};
-}
-function sampleBorderDistance(grid,x,y){
-  if(!grid)return 700;
-  const {values,nx,step}=grid;
-  const gx=Math.floor(x/step),gy=Math.floor(y/step);
-  const fx=(x%step)/step,fy=(y%step)/step;
-  const a=values[gy*(nx+1)+gx],b=values[gy*(nx+1)+gx+1],
-        c=values[(gy+1)*(nx+1)+gx],d=values[(gy+1)*(nx+1)+gx+1];
-  return (a+(b-a)*fx)*(1-fy)+(c+(d-c)*fx)*fy;
-}
-function composeAerialZones(raw,w,h,region,country,l,total,x0,y0,{softenOutside=true}={}){
-  // IMPORTANT: even if the national border is not available, the selected
-  // municipality/canton is still visible in colour immediately.
-  const selectedMasks=[region.geometry].filter(Boolean).map(g=>makeGeometryMask(w,h,g,l,total,x0,y0));
-  const nationalMask=country?makeGeometryMask(w,h,country,l,total,x0,y0):null;
-  const distances=nationalMask&&softenOutside?
-    borderDistanceGrid(country,l,total,x0,y0,w,h):null;
-  const target=createCanvas(w,h),ctx=target.getContext('2d');
-  ctx.drawImage(raw,0,0);
-  const image=ctx.getImageData(0,0,w,h),d=image.data;
-  for(let i=0,p=0;i<d.length;i+=4,p++){
-    if(!d[i+3])continue;
-    const selection=selectedMasks.reduce((a,mask)=>Math.max(a,mask[i+3]),0)/255;
-    const swiss=nationalMask?nationalMask[i+3]/255:1;
-    const v=[d[i],d[i+1],d[i+2]];
-    const swissColour=aerialZoneColour(v,'swiss');
-    const foreignColour=aerialZoneColour(v,'foreign',distances?sampleBorderDistance(distances,p%w,Math.floor(p/w)):700,softenOutside);
-    // Antialiasing along exact administrative borders: outside -> Swiss -> selected.
-    for(let j=0;j<3;j++){
-      const underlying=swissColour[j]*swiss+foreignColour[j]*(1-swiss);
-      d[i+j]=Math.round(underlying*(1-selection)+v[j]*selection);
-    }
-  }
-  ctx.putImageData(image,0,0);return target;
-}
-
 function transformToBlock(l,total,x0,y0,e,n){
   return [(e-l.b.minE)/l.groundW*total.width-x0,(l.b.maxN-n)/l.groundH*total.height-y0];
 }
@@ -198,17 +60,16 @@ export async function paintSourceBlock(ctx,source,rect,l,total,x0,y0,signal){
   return true;
 }
 /** If a canton or commune is selected: gray outside, full colour inside, including polygon holes. */
-export function colourizeBlock(raw,w,h,region,l,total,x0,y0,mode,{softenOutside=true}={}){
-  if(mode==='luftbild'){
-    if(!region)return raw;
-    return composeAerialZones(raw,w,h,region,region.countryGeometry||null,l,total,x0,y0,{softenOutside});
-  }
+export function colourizeBlock(raw,w,h,region,l,total,x0,y0,mode){
+  if(mode==='luftbild'&&region)return renderAerialZones(raw,w,h,region,region.swissLandGeometry,l,total,x0,y0);
   if(mode!=='grau'&&!region)return raw;
   const out=createCanvas(w,h),ctx=out.getContext('2d');
   ctx.filter='grayscale(1)';ctx.drawImage(raw,0,0);ctx.filter='none';
   if(region&&mode!=='grau'){
     ctx.fillStyle=`rgba(255,255,255,${MASK_LIGHTEN_ALPHA})`;
     ctx.fillRect(0,0,w,h);
+    // Union the highlighted shapes by rendering separate clips, avoiding
+    // evenodd cancellation where a lake overlaps the municipal polygon.
     for(const geometry of highlightParts(region)){
       ctx.save();
       applyGeometryPath(ctx,geometry,(e,n)=>transformToBlock(l,total,x0,y0,e,n));
@@ -218,12 +79,12 @@ export function colourizeBlock(raw,w,h,region,l,total,x0,y0,mode,{softenOutside=
   return out;
 }
 /** Open TIFFs by Range requests, then draw and embed one page at 508 dpi in 512x512 chunks. */
-export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,onProgress=()=>{},freshPdf,addAttribution,drawPdfOverlay=null,drawStreamOverlay=null,allowMissingOrtho=false,softenOutside=true,maxSources=12000,streamPdf=null}={}){
+export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,onProgress=()=>{},freshPdf,addAttribution,drawPdfOverlay=null,drawStreamOverlay=null,allowMissingOrtho=false,maxSources=12000,streamPdf=null}={}){
   if(!globalThis.GeoTIFF?.fromUrl)throw new Error('GeoTIFF.js nicht geladen. Internet/CDN prüfen.');
   if(!streamPdf&&!globalThis.jspdf?.jsPDF)throw new Error('PDF-Bibliothek nicht geladen.');
   const total=printPixels(l);
   const allowGaps=mode==='luftbild'&&Boolean(allowMissingOrtho);
-  let gapBlocks=0,gapPixels=0,fallbackBlocks=0,fallbackFailures=0,skippedAssets=0,paintedBlocks=0;
+  let gapBlocks=0,gapPixels=0,fallbackBlocks=0,fallbackFailures=0;
   if(total.blocks>12000)throw new Error(`${total.blocks} Druckbildblöcke übersteigen die begrenzte Browserkapazität. Druckmassstab oder DPI anpassen.`);
   onProgress(`Druckraster: ${total.width.toLocaleString('de-CH')} × ${total.height.toLocaleString('de-CH')} Pixel (${l.dpi} dpi) …`);
   let assets,product=choosePrintProduct(l.scale,mode,l.mapStyle);
@@ -243,7 +104,7 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
     return {minE:e,minN:n,maxE:e+1000,maxN:n+1000};
   };
   const lazy=mode==='luftbild'&&!localFiles.length&&assets.every(a=>tileBounds(a));
-  const opened=[],active=new Map(),unavailable=new Set();
+  const opened=[],active=new Map();
   let nativeDpi=Infinity;
   const openAsset=async asset=>{
     if(signal?.aborted)throw new DOMException('Abgebrochen','AbortError');
@@ -295,12 +156,6 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
       opened.push(await openAsset(assets[i]));
     }
     if(!lazy&&!opened.length)throw new Error('Keine Druckquellen geladen.');
-    // Original footprints in LV95. Needed only for the tonal band in the
-    // *foreign WMS fallback*, not to mask any part of the Swiss image.
-    const originalFootprints=mode==='luftbild'
-      ? (lazy?assets.map(a=>({href:a.href,bounds:tileBounds(a)})):opened.map(o=>({href:o.asset.href,bounds:o.bounds})))
-          .filter(item=>item.bounds)
-      : [];
     if(lazy)onProgress(`${assets.length} Orthofoto-Kacheln entdeckt. Sie werden platzsparend bei Bedarf geöffnet.`);
     else onProgress(`${product.description}: Originalauflösung mindestens ca. ${Math.round(nativeDpi)} effektive dpi, PDF ${l.dpi} dpi.`);
     const pdf=streamPdf||freshPdf(l);
@@ -319,22 +174,10 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
         const required=assets.filter(asset=>intersection(tileBounds(asset),rect));
         sources=[];
         for(const asset of required){
-          if(unavailable.has(asset.href))continue;
           let entry=active.get(asset.href);
           if(entry){active.delete(asset.href);active.set(asset.href,entry);} // LRU
           else{
-            try {entry=await openAsset(asset);}
-            catch(error){
-              // SWISSIMAGE STAC can still list URLs for missing TIFFs. Try
-              // the official WMS for these pixels instead of aborting export.
-              if(mode==='luftbild'&&isUnavailableCog(error)){
-                unavailable.add(asset.href);skippedAssets++;
-                console.warn('Nicht verfügbare SWISSIMAGE-Kachel; WMS-Ersatz wird versucht:',asset.href,error);
-                continue;
-              }
-              throw error;
-            }
-            active.set(asset.href,entry);
+            entry=await openAsset(asset);active.set(asset.href,entry);
           }
           if(intersection(entry.bounds,rect))sources.push(entry);
         }
@@ -371,23 +214,13 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
       }
       const unresolvedGaps=(!sources.length&&!usedFallback)||invisible>0||(!coveredByTiles&&!usedFallback);
       if(unresolvedGaps&&allowGaps){
-        gapBlocks++;
-        gapPixels+=Math.max(invisible,w*h*(sources.length||usedFallback?0:1));
-        if(!sources.length&&!usedFallback){
-          // The PDF page is already white. Skip this empty image block.
-          count++;
-          if(count%4===0||count===total.blocks){
-            onProgress(`${l.dpi}-dpi-Originaldruck: ${count}/${total.blocks} Blöcke · ${fallbackBlocks} WMS-Ergänzungen · ${gapBlocks} weisse Restlücken`);
-            await new Promise(resolve=>setTimeout(resolve,0));
-          }
-          continue;
-        }
         const filled=createCanvas(w,h),fill=filled.getContext('2d');
         fill.fillStyle='#ffffff';fill.fillRect(0,0,w,h);
         fill.drawImage(raw,0,0);raw=filled;
+        gapBlocks++;
+        gapPixels+=Math.max(invisible,w*h*(sources.length||usedFallback?0:1));
       }
-      paintedBlocks++;
-      const out=colourizeBlock(raw,w,h,region,l,total,x0,y0,mode,{softenOutside});
+      const out=colourizeBlock(raw,w,h,region,l,total,x0,y0,mode);
       const pdfX=l.margin+x0/total.width*l.innerW;
       const pdfY=l.margin+y0/total.height*l.innerH;
       const pdfW=w/total.width*l.innerW,pdfH=h/total.height*l.innerH;
@@ -401,9 +234,6 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
         await new Promise(resolve=>setTimeout(resolve,0));
       }
     }
-    if(allowGaps&&!paintedBlocks){
-      throw new Error('Im gesamten Ausschnitt konnten keine SWISSIMAGE-Originalbilddaten oder WMS-Ergänzungen ausgegeben werden. Ein vollständig weisses Luftbild-PDF wird nicht erstellt. Kartenausschnitt oder Datenquelle ändern.');
-    }
     if(streamPdf&&drawStreamOverlay)await drawStreamOverlay(streamPdf,l);
     if(!streamPdf&&drawPdfOverlay)drawPdfOverlay(pdf,l);
     if(fallbackBlocks||gapBlocks){
@@ -416,6 +246,6 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
       }
     }
     if(!streamPdf)addAttribution(pdf,l);
-    return {pdf,product,nativeDpi,blocks:total.blocks,gapBlocks,gapPixels,fallbackBlocks,fallbackFailures,skippedAssets,paintedBlocks};
+    return {pdf,product,nativeDpi,blocks:total.blocks,gapBlocks,gapPixels,fallbackBlocks,fallbackFailures};
   }finally{for(const entry of [...opened,...active.values()])try{entry.tif.close?.();}catch{}}
 }
