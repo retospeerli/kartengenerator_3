@@ -1,3 +1,14 @@
+# Schweizer Kartengenerator 3.15 – sichtbare Auslandszone
+
+Ausgangspunkt: vollständige Version 3.10.4-Dreizonen. Änderungen an der Landesgrenzenabfrage, der Kontrasttrennung und der sichtbaren Statusmeldung.
+
+**Bei ausgewählter Gemeinde oder ausgewähltem Kanton und Kartentyp Luftbild:**
+- A: ausgewähltes Polygon bitgenau in Originalfarben.
+- B: übrige Schweiz unverändert in den bisherigen Graustufen.
+- C: ab amtlicher Landesgrenze deutlich hellere, kontrastärmere Graustufen (auch direkt an der Grenze), graduell über 650 m.
+
+Ohne Auswahl bleibt SWISSIMAGE vollständig farbig. Die Landesgrenze wird über das offizielle swisstopo-Layer mit mehreren offiziellen Abrufwegen geladen. Wenn die Landesgrenze nicht geliefert werden kann, wird das ausdrücklich rot angezeigt, mit Schaltfläche «Erneut laden». Die Anwendung meldet niemals «Dreizonen aktiv», solange die Grenze fehlt.
+
 ## Version 3.10.4-Dreizonen – auf funktionierendem 3.10.4-Farbfix aufbauend
 
 **Die Dreizonendarstellung ist ausschliesslich aktiv, wenn im Bereich «Gebiet farbig hervorheben» eine Gemeinde oder ein Kanton tatsächlich ausgewählt wurde und der Kartentyp «Luftbild» lautet.** Ohne Auswahl bleibt das Luftbild wie zuvor vollständig farbig.

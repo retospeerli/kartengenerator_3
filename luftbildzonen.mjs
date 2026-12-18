@@ -5,8 +5,8 @@
  *         on the foreign side of the official national border.
  * The whole function operates on pixels, never reprojects or changes map scale.
  */
-import {applyGeometryPath} from './regions.mjs?v=3.3';
-import {smudgeForeignPixels} from './verwisch.mjs?v=3.10.4-dreizonen';
+import {applyGeometryPath} from './regions.mjs?v=3.15';
+import {smudgeForeignPixels} from './verwisch.mjs?v=3.15';
 
 export const FOREIGN_FADE_METRES=650;
 const WHITE_WASH=.26;  // v3.10.4 value: DO NOT change Swiss grey treatment
@@ -43,10 +43,32 @@ function localBorderSegments(geom,rect,padding){
       for(const i of cells.get(cellId(e,n))||[])ids.add(i);
   return [...ids].map(i=>segments[i]).filter(seg=>boxTouches(seg.bbox,b));
 }
+const geometryPathCache=new WeakMap();
+function geometryPath(geometry){
+  let path=geometryPathCache.get(geometry);if(path)return path;
+  path=new Path2D();
+  for(const poly of geometry.coordinates||[])for(const ring of poly){
+    for(let i=0;i<ring.length;i++){
+      const [e,n]=ring[i];
+      if(i===0)path.moveTo(e,n);else path.lineTo(e,n);
+    }
+    path.closePath();
+  }
+  geometryPathCache.set(geometry,path);return path;
+}
 function getMask(geometry,w,h,transform,worldRect){
   if(!geometry || (geometry.bounds&&!boxTouches(geometry.bounds,worldRect)))return new Uint8ClampedArray(w*h);
   const c=canvas(w,h),ctx=c.getContext('2d');
-  ctx.fillStyle='#fff';applyGeometryPath(ctx,geometry,transform);ctx.fill('evenodd');
+  ctx.fillStyle='#fff';
+  if(typeof Path2D==='function'){
+    // A full CH polygon can have many vertices. Build it only once and let
+    // Canvas apply the exact LV95->pixel transform for each PDF block.
+    const [ox,oy]=transform(0,0),[ex,ey]=transform(1,0),[nx,ny]=transform(0,1);
+    ctx.save();ctx.setTransform(ex-ox,ey-oy,nx-ox,ny-oy,ox,oy);
+    ctx.fill(geometryPath(geometry),'evenodd');ctx.restore();
+  }else{
+    applyGeometryPath(ctx,geometry,transform);ctx.fill('evenodd');
+  }
   const rgba=ctx.getImageData(0,0,w,h).data;
   const result=new Uint8ClampedArray(w*h);
   for(let i=0;i<result.length;i++)result[i]=rgba[i*4+3];
@@ -85,14 +107,14 @@ export function applyThreeZones(original, swissGrey, selectedMask, nationalMask,
       out[i]=swissGrey[i];out[i+1]=swissGrey[i+1];out[i+2]=swissGrey[i+2];out[i+3]=swissGrey[i+3];
       continue;
     }
-    // Foreign pixel: starting with v3.10.4's exact Swiss grey, brighten dark
-    // areas, reduce dynamic range and damp excessive snow whites.
+    // C: strongly distinguishable from Swiss grey, already at the national
+    // border. Both tones are neutral greys; snow highlights are capped while
+    // dark image values are lifted. No pixel from zone A or B enters here.
     const g=swissGrey[i];
-    let adjusted=128+(g-128)*.65+18;
-    if(adjusted>216)adjusted=216+(adjusted-216)*.42;
-    const near=borderBandMask[p]/255;
-    const amount=1-.65*near;
-    const v=clamp255(g+(adjusted-g)*amount);
+    const near=clamp255(184+(g-128)*.40); // first metre abroad
+    const far=clamp255(214+(g-128)*.22);  // low-contrast distant abroad
+    const nearWeight=Math.min(1,borderBandMask[p]/120);
+    const v=clamp255(far*(1-nearWeight)+near*nearWeight);
     out[i]=out[i+1]=out[i+2]=v;out[i+3]=swissGrey[i+3];
   }
   return out;

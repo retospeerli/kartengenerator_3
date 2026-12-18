@@ -1,36 +1,54 @@
-import {PAPER,SOURCES,RESOLUTIONS,layout,tilePlan,resolutionZoom,tileSpan,enumerateTiles,tileUrl,toPaper} from './core.mjs?v=3.10';
-import {getHeightGrid,newHeightGrid,estimatedHeightTileCount} from './heights.mjs?v=3.10';
-import {computeContours,svgForContours} from './contours.mjs?v=3.10';
-import {choosePrintProduct,expectedNativeDpi,printPixels} from './printdata.mjs?v=3.10';
-import {cartographyForScale,cartographyDescription} from './cartography.mjs?v=3.10';
-import {CANTONS,searchRegions,getRegionGeometry,getAdjacentLakeGeometry,getSwissLandGeometry,geometryContainsPoint,fitRegion,applyGeometryPath,highlightParts,simplifyGeometryForPreview} from './regions.mjs?v=3.10';
-import {createOriginalRasterPdf,colourizeBlock} from './rasterexport.mjs?v=3.10.4-dreizonen';
-import {wmsGetMapUrl,printedBlockBounds} from './mapservice.mjs?v=3.3';
-import {IncrementalA0Pdf,openLargePdfOutput} from './streamedpdf.mjs?v=3.10';
-import {ContourBookletPdf} from './contourbook.mjs?v=3.10';
-import {buildGameGrid,drawGameGridCanvas,drawGameGridPdf,drawGameGridStreaming,maskIncompleteCanvas,maskIncompletePdf,maskIncompleteStreaming,pointInFullGrid} from './grid.mjs?v=3.10';
-import {calculateRoute} from './routing.mjs?v=3.10';
-import {SPIELFARBEN,TRANSPORT,safeDrawing,drawingCount,drawingLength,drawGameDrawingCanvas,drawGameDrawingPdf,drawGameDrawingStreaming,findDrawingAt,drawingGridSvg} from './spiel.mjs?v=3.10';
+import {PAPER,SOURCES,RESOLUTIONS,layout,tilePlan,resolutionZoom,tileSpan,enumerateTiles,tileUrl,toPaper} from './core.mjs?v=3.15';
+import {getHeightGrid,newHeightGrid,estimatedHeightTileCount} from './heights.mjs?v=3.15';
+import {computeContours,svgForContours} from './contours.mjs?v=3.15';
+import {choosePrintProduct,expectedNativeDpi,printPixels} from './printdata.mjs?v=3.15';
+import {cartographyForScale,cartographyDescription} from './cartography.mjs?v=3.15';
+import {CANTONS,searchRegions,getRegionGeometry,getAdjacentLakeGeometry,getSwissLandGeometry,resetSwissLandGeometry,geometryContainsPoint,fitRegion,applyGeometryPath,highlightParts,simplifyGeometryForPreview} from './regions.mjs?v=3.15';
+import {createOriginalRasterPdf,colourizeBlock} from './rasterexport.mjs?v=3.15';
+import {wmsGetMapUrl,printedBlockBounds} from './mapservice.mjs?v=3.15';
+import {IncrementalA0Pdf,openLargePdfOutput} from './streamedpdf.mjs?v=3.15';
+import {ContourBookletPdf} from './contourbook.mjs?v=3.15';
+import {buildGameGrid,drawGameGridCanvas,drawGameGridPdf,drawGameGridStreaming,maskIncompleteCanvas,maskIncompletePdf,maskIncompleteStreaming,pointInFullGrid} from './grid.mjs?v=3.15';
+import {calculateRoute} from './routing.mjs?v=3.15';
+import {SPIELFARBEN,TRANSPORT,safeDrawing,drawingCount,drawingLength,drawGameDrawingCanvas,drawGameDrawingPdf,drawGameDrawingStreaming,findDrawingAt,drawingGridSvg} from './spiel.mjs?v=3.15';
 
-import {renderAerialZones} from './luftbildzonen.mjs?v=3.10.4-dreizonen';
-import {validateSmudges,SMUDGE_LIMIT,SMUDGE_DIAMETER_DEFAULT} from './verwisch.mjs?v=3.10.4-dreizonen';
+import {renderAerialZones} from './luftbildzonen.mjs?v=3.15';
+import {validateSmudges,SMUDGE_LIMIT,SMUDGE_DIAMETER_DEFAULT} from './verwisch.mjs?v=3.15';
 
 const $=id=>document.getElementById(id);
 const sheet=$('sheet'),canvas=$('preview'),ctx=canvas.getContext('2d');
 const inputs=['paper','orientation','customWidth','customHeight','east','north','scale','mapStyle','margin','dpi','interval','sampling','stroke','majorEvery','gameGridStep'];
 const cache=new Map(),mapPreviewCache=new Map();let mode='karte',contourResult=null,contourLayout=null,aborter=null,renderTimer=null,working=false,selectedRegion=null;
 let regionGeneration=0,regionController=null,lakeController=null,searchController=null;
+function updateCountryZoneStatus(){
+  const el=$('countryZoneStatus'),retry=$('retryCountryBorder');
+  if(!el||!retry)return;
+  const shown=mode==='luftbild'&&Boolean(selectedRegion?.geometry);
+  el.hidden=!shown;
+  retry.hidden=!shown||selectedRegion?.landState!=='error';
+  if(!shown)return;
+  const state=selectedRegion.landState||(selectedRegion.swissLandGeometry?'success':'loading');
+  el.dataset.state=state;
+  if(state==='success')el.textContent='DREIZONEN AKTIV: Auswahl farbig · übrige Schweiz schwarz-weiss · Ausland deutlich heller und kontrastärmer. Landesgrenze: swisstopo CH.';
+  else if(state==='error')el.textContent='DREIZONEN NICHT VOLLSTÄNDIG: Schweizer Landesgrenze konnte nicht geladen werden. Die Auslandsdarstellung ist nicht aktiv. '+(selectedRegion.landError||'');
+  else el.textContent='Lade Schweizer Landesgrenze für die eindeutige Trennung von Schweiz und Ausland …';
+}
 function requestSwissLandFor(selection){
   if(!selection||selection.swissLandGeometry)return Promise.resolve();
+  selection.landState='loading';selection.landError='';updateCountryZoneStatus();
   return getSwissLandGeometry().then(land=>{
     if(selectedRegion!==selection)return;
     selection.swissLandGeometry=land;
     selection.previewSwissLandGeometry=simplifyGeometryForPreview(land,5);
-    schedule(false);
+    selection.landState='success';
+    updateCountryZoneStatus();schedule(false);
   }).catch(err=>{
     if(selectedRegion===selection){
-      console.warn('Amtliche Landesgrenze nicht geladen – alte Maske bleibt verfügbar:',err);
-      status('Landesgrenze nicht verfügbar; bisherige Grau-/Farbmaske bleibt aktiv.','warning');
+      console.warn('Amtliche Landesgrenze nicht geladen:',err);
+      selection.landState='error';selection.landError=err?.message||String(err);
+      updateCountryZoneStatus();
+      status('Dreizonen: Landesgrenze fehlt. Siehe Gebietseinstellungen.','warning');
+      schedule(false);
     }
   });
 }
@@ -98,6 +116,7 @@ let smudgeActive=false,smudgePointer=null;
 const smudgePointCount=()=>smudgeStrokes.reduce((sum,s)=>sum+s.points.length,0);
 function persistSmudges(){try{localStorage.setItem('ch-kartengenerator-ausland-verwisch-v1',JSON.stringify(smudgeStrokes));}catch{}}
 function syncSmudgeUI(){
+  updateCountryZoneStatus();
   const enabled=mode==='luftbild'&&Boolean(selectedRegion?.geometry);
   const ready=enabled&&Boolean(selectedRegion.swissLandGeometry);
   $('smudgeArea').hidden=!enabled;
@@ -873,6 +892,7 @@ $('regionType').addEventListener('change',()=>{
   clearRegion();$('municipalityArea').hidden=kind!=='gemeinde';$('cantonArea').hidden=kind!=='kanton';
 });
 $('clearRegion').addEventListener('click',()=>clearRegion({resetType:true}));
+$('retryCountryBorder').addEventListener('click',()=>{if(!selectedRegion)return;resetSwissLandGeometry();void requestSwissLandFor(selectedRegion);});
 function lakeSummary(region){
   const list=region.lakeGeometries||[],names=region.lakeNames||[];
   if(!list.length)return '';
@@ -925,6 +945,7 @@ async function assignRegion(record,kind){
       previewGeometry:simplifyGeometryForPreview(geometry,3),
       lakeGeometries:[],previewLakeGeometries:[],lakeNames:[],lakesPending:kind==='gemeinde'};
     selectedRegion=selection;
+    updateCountryZoneStatus();
     void requestSwissLandFor(selection);
     $('clearRegion').hidden=false;$('regionResults').hidden=true;
     if($('fitRegion').checked){

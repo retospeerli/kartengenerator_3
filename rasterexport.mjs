@@ -1,8 +1,8 @@
-import {toPaper} from './core.mjs?v=3.3';
-import {wmsGetMapUrl} from './mapservice.mjs?v=3.3';
-import {renderAerialZones} from './luftbildzonen.mjs?v=3.10.4-farbfix';
-import {choosePrintProduct,discoverPrintAssets,printPixels,expectedNativeDpi,verifyTileCoverage} from './printdata.mjs?v=3.3';
-import {applyGeometryPath,highlightParts} from './regions.mjs?v=3.3';
+import {toPaper} from './core.mjs?v=3.15';
+import {wmsGetMapUrl} from './mapservice.mjs?v=3.15';
+import {renderAerialZones} from './luftbildzonen.mjs?v=3.15';
+import {choosePrintProduct,discoverPrintAssets,printPixels,expectedNativeDpi,verifyTileCoverage} from './printdata.mjs?v=3.15';
+import {applyGeometryPath,highlightParts} from './regions.mjs?v=3.15';
 const MASK_LIGHTEN_ALPHA=.26;
 
 

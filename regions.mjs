@@ -393,19 +393,48 @@ export async function getRegionGeometry(id,kind='gemeinde',signal){
   const feature=data.feature||data.features?.[0]||data;
   return normalizeGeometry(feature.geometry);
 }
-/** Official swisstopo national polygon (feature ID CH, EPSG:2056).
- * Shared, non-blocking lookup. Failure does not affect municipality selection.
+/** The country outline must come from the official swisstopo land polygon.
+ * Do not substitute municipal boundaries or the SwissIMAGE source footprint.
+ * The two supported MapServer topic paths and /find provide independent ways
+ * to retrieve exactly feature CH. Never cache a failed attempt permanently.
  */
 let swissLandGeometry=null,swissLandPromise=null;
+export function resetSwissLandGeometry(){swissLandGeometry=null;swissLandPromise=null;}
+export function validateSwissLandGeometry(geometry){
+  const g=normalizeGeometry(geometry);
+  const {minE,maxE,minN,maxN}=g.bounds;
+  // Sanity check protects against "CH" resolving to an unrelated feature.
+  if(maxE-minE<250000||maxN-minN<150000||minE<2350000||maxE>2950000||minN<1030000||maxN>1350000)
+    throw new Error('Antwort enthält nicht die Schweizer Landesfläche (LV95).');
+  return g;
+}
+function countryFeatureFromResponse(data){
+  const list=[data?.feature,data?.features?.[0],data?.results?.[0],data];
+  for(const item of list){
+    const geometry=item?.geometry||item?.feature?.geometry;
+    if(geometry&&['Polygon','MultiPolygon'].includes(geometry.type))return geometry;
+  }
+  throw new Error('swisstopo lieferte keine GeoJSON-Landesfläche.');
+}
 export function getSwissLandGeometry(){
   if(swissLandGeometry)return Promise.resolve(swissLandGeometry);
   if(!swissLandPromise){
-    const url=`${API}MapServer/${SWISS_LAND_LAYER}/CH?sr=2056&geometryFormat=geojson&returnGeometry=true`;
-    swissLandPromise=jsonRequest(url).then(data=>{
-      const feature=data.feature||data.features?.[0]||data;
-      swissLandGeometry=normalizeGeometry(feature.geometry);
-      return swissLandGeometry;
-    }).finally(()=>{swissLandPromise=null;});
+    const suffix=`MapServer/${SWISS_LAND_LAYER}/CH?sr=2056&geometryFormat=geojson&returnGeometry=true`;
+    const find=new URLSearchParams({layer:SWISS_LAND_LAYER,searchText:'CH',searchField:'id',contains:'false',returnGeometry:'true',geometryFormat:'geojson',sr:'2056'});
+    const urls=[`${API}${suffix}`,`https://api3.geo.admin.ch/rest/services/api/${suffix}`,
+      `${API}MapServer/find?${find}`];
+    swissLandPromise=(async()=>{
+      let lastError;
+      for(const url of urls){
+        try{
+          const data=await jsonRequest(url,undefined,15000);
+          const result=validateSwissLandGeometry(countryFeatureFromResponse(data));
+          swissLandGeometry=result;
+          return result;
+        }catch(e){lastError=e;}
+      }
+      throw new Error(`Amtliche Schweizer Landesgrenze nicht geladen: ${lastError?.message||'keine gültige Antwort'}`);
+    })().finally(()=>{swissLandPromise=null;});
   }
   return swissLandPromise;
 }

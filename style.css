@@ -67,3 +67,9 @@ html,body{min-height:100%;}
 .smudge-area .two button{font-size:11px;padding:8px 5px}
 .smudge-area #smudgeTool[aria-pressed="true"]{background:#e2f2ff;border-color:#1672c9;color:#125d9f}
 .sheet.tool-smudge canvas{cursor:crosshair}
+
+/* Visible national border/zone readiness: never silently claim three zones. */
+.country-zone-status{font-size:12px;padding:9px 10px;background:#f0f4f7;border:1px solid #becbd4;border-radius:6px;line-height:1.5}
+.country-zone-status[data-state="success"]{background:#edf5f1;border-color:#87ab98}
+.country-zone-status[data-state="error"]{background:#fff1ef;border-color:#d77d78;color:#802d25}
+.country-zone-status[data-state="loading"]{background:#f1f4f9;border-color:#9cabc5}

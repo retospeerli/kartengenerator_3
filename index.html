@@ -6,14 +6,14 @@
 <meta name="theme-color" content="#f8fafc">
 <meta name="description" content="Schweizer Landeskarten, Orthofotos und Höhenlinien im festen Massstab für den Druck. Reine Browser-App für GitHub Pages.">
 <title>Schweizer Kartengenerator</title>
-<link rel="stylesheet" href="./style.css?v=3.10.4-dreizonen">
+<link rel="stylesheet" href="./style.css?v=3.15">
 <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/geotiff@2.1.4-beta.1/dist-browser/geotiff.js"></script>
-<script type="module" src="./app.js?v=3.10.4-dreizonen"></script>
+<script type="module" src="./app.js?v=3.15"></script>
 </head>
 <body>
-<header class="topbar"><div class="brand"><span class="mark">CH</span><div><strong>Schweizer Kartengenerator</strong><small>Landeskarten · Luftbilder · Kartonreliefs</small></div></div><span class="version">Version 3.10.4-Dreizonen · GitHub Pages</span></header>
+<header class="topbar"><div class="brand"><span class="mark">CH</span><div><strong>Schweizer Kartengenerator</strong><small>Landeskarten · Luftbilder · Kartonreliefs</small></div></div><span class="version">Version 3.15 · GitHub Pages</span></header>
 <main class="shell">
 <aside class="settings">
   <details class="settings-panel"><summary><h2><span class="step">1</span> Kartentyp</h2></summary><div class="settings-panel-body">
@@ -38,6 +38,8 @@
     <div id="cantonArea" hidden><label>Kanton<select id="cantonSelect"></select></label><button id="selectCanton" class="secondary full">Kanton übernehmen</button></div>
     <label class="checkline"><input id="fitRegion" type="checkbox" checked> Ausgewähltes Gebiet auf der Karte einpassen</label>
     <p id="regionStatus" class="hint">Innerhalb vollfarbig, ausserhalb heller grau. Bei Gemeinden werden angrenzende Seen vollständig farbig hervorgehoben (auch bei Grenzverläufen im See). Grundlage: amtliche swissBOUNDARIES3D-Grenzen und swissTLM3D-Gewässer.</p>
+    <p id="countryZoneStatus" class="country-zone-status" role="status" aria-live="polite" hidden></p>
+    <button id="retryCountryBorder" type="button" class="secondary full" hidden>Schweizer Landesgrenze erneut laden</button>
     <button id="clearRegion" class="secondary full" hidden>Auswahl entfernen</button>
     <div id="smudgeArea" class="smudge-area" hidden>
       <p class="hint"><strong>Ausland – Kachelnähte manuell kaschieren</strong></p>
