@@ -1,3 +1,10 @@
+## Version 3.13 – exakte, unabhängige Farbgebietsmaske
+- Beim Auswählen wird die Gemeinde- oder Kantonsgeometrie sofort aktiviert und strikt **nur innerhalb ihrer Grenze** farbig dargestellt.
+- Das übrige Schweizer Gebiet wird unverändert in der bisherigen hellen Graustufenmaske dargestellt.
+- Das Ausland wird nur anhand der separaten Landesgeometrie CH markiert, heller und kontrastärmer, mit gradueller Aufhellung auf der Auslandsseite der Grenze.
+- Landesgrenzenabruf wird unabhängig nachgeladen; Fehler verhindern die Farbmarkierung nicht. Status zeigt das ausgewählte Farbgebiet.
+- Neue visuelle Pixeltests prüfen die drei Zonen.
+
 ## Version 3.12
 - Luftbild-Dreiteilung: gewähltes Gebiet farbig, übrige Schweiz in den bisherigen Graustufen, Ausland ab Landesgrenze heller und kontrastärmer.
 - Die Auslandsdarstellung wird an der Landesgrenze und nicht an der Gemeindegrenze gesteuert.

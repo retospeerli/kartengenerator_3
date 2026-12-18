@@ -24,23 +24,22 @@ const LAKE_MIN_AREA_M2=50000;
 function isCurrent(v){return v===true||v===1||v==='true'||v==='1';}
 function isOld(v){return v===false||v===0||v==='false'||v==='0';}
 
+// The official country feature is identified by the ISO-like ID "CH",
+// NOT by a sequential integer. Cache successful results; retry on errors.
 let countryGeometryPromise=null;
-export function getCountryGeometry(signal){
+export function getCountryGeometry(){
   if(countryGeometryPromise)return countryGeometryPromise;
-  const ids=[0,1,2,3,4,5];
-  countryGeometryPromise=(async()=>{
-    let lastError=null;
-    for(const id of ids){
-      try{
-        const u=`${API}MapServer/${LAND_LAYER}/${encodeURIComponent(id)}?sr=2056&geometryFormat=geojson&returnGeometry=true`;
-        const data=await jsonRequest(u,signal);
-        const feature=data.feature||data.features?.[0]||data;
-        const geom=normalizeGeometry(feature.geometry);
-        if((geom?.bounds?.maxE-geom?.bounds?.minE)>100000&&(geom?.bounds?.maxN-geom?.bounds?.minN)>100000)return geom;
-      }catch(e){lastError=e;}
-    }
-    throw lastError||new Error('Landesgrenze konnte nicht geladen werden.');
+  const url=`${API}MapServer/${LAND_LAYER}/CH?sr=2056&geometryFormat=geojson&returnGeometry=true`;
+  const pending=(async()=>{
+    const data=await jsonRequest(url,undefined,16000);
+    const feature=data.feature||data.features?.[0]||data;
+    const geometry=normalizeGeometry(feature.geometry);
+    if((geometry.bounds.maxE-geometry.bounds.minE)<150000||
+       (geometry.bounds.maxN-geometry.bounds.minN)<100000)
+      throw new Error('swisstopo lieferte keine vollständige Schweizer Landesfläche.');
+    return geometry;
   })();
+  countryGeometryPromise=pending.catch(error=>{countryGeometryPromise=null;throw error;});
   return countryGeometryPromise;
 }
 

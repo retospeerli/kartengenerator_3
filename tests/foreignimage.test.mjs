@@ -38,12 +38,12 @@ test('3 stages in FOREIGN fallback and no modification to alpha channel',()=>{
   assert.deepEqual(Array.from(data.slice(8,11)),original.slice(8,11),'transparent pixels are untouched');
 });
 
-test('HTML colour adjustment is scoped to export fallback, not the canton/commune selector',async()=>{
+test('border tone option is in the geographic region menu, while colour selection is preserved',async()=>{
   const {readFileSync}=await import('node:fs');
   const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
   const app=readFileSync(new URL('../app.js',import.meta.url),'utf8');
   assert.match(html,/<input id="outsideSeamSoften"[^>]*>/);
-  assert.ok(html.indexOf('id="outsideSeamSoften"')>html.indexOf('id="allowMissingOrthoArea"'));
+  assert.ok(html.indexOf('id="outsideSeamSoften"')<html.indexOf('id="allowMissingOrthoArea"'));
   assert.match(app,/else if\(selectedRegion&&mode==='luftbild'\)\{/);
   assert.match(app,/if\(mode==='grau'\|\|selectedRegion\)/);
 });
