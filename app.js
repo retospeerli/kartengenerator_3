@@ -13,8 +13,6 @@ import {calculateRoute} from './routing.mjs?v=3.10';
 import {SPIELFARBEN,TRANSPORT,safeDrawing,drawingCount,drawingLength,drawGameDrawingCanvas,drawGameDrawingPdf,drawGameDrawingStreaming,findDrawingAt,drawingGridSvg} from './spiel.mjs?v=3.10';
 
 const $=id=>document.getElementById(id);
-// Toleriert gemischte HTML/JS-Versionen während des GitHub-Pages-Updates.
-const allowOrthoGaps=()=>Boolean($('allowMissingOrtho')?.checked);
 const sheet=$('sheet'),canvas=$('preview'),ctx=canvas.getContext('2d');
 const inputs=['paper','orientation','customWidth','customHeight','east','north','scale','mapStyle','margin','dpi','interval','sampling','stroke','majorEvery','gameGridStep'];
 const cache=new Map(),mapPreviewCache=new Map();let mode='karte',contourResult=null,contourLayout=null,aborter=null,renderTimer=null,working=false,selectedRegion=null;
@@ -206,10 +204,9 @@ function setMode(m){
 }
 function syncAllowMissingOrtho(){
   const eligible=mode==='luftbild'&&$('exportSource').value==='original';
-  // Bei veralteter index.html darf keine fehlende Checkbox die gesamte App blockieren.
-  const panel=$('allowMissingOrthoArea'),checkbox=$('allowMissingOrtho');
-  if(panel)panel.hidden=!eligible;
-  if(checkbox)checkbox.disabled=!eligible;
+  $('allowMissingOrthoArea').hidden=!eligible;
+  $('allowMissingOrtho').disabled=!eligible;
+  if(eligible && !$('allowMissingOrtho').dataset.touched){ $('allowMissingOrtho').checked=true; }
 }
 function updateContourPdfLabel(){
   $('pdfButton').textContent=mode==='kontur'
@@ -410,7 +407,7 @@ function draw(){
   }else{
     const target=printPixels(l),p=choosePrintProduct(l.scale,mode,l.mapStyle),expected=expectedNativeDpi(l.scale,p.expectedGsd);
     if($('exportSource').value==='original'){
-      $('quality').textContent=`${style?style.label+' · ':''}${mode==='luftbild'?'SWISSIMAGE-Streaming-PDF (A0-fähig)':'Originaldruck'}: ${l.dpi} dpi · ${format(target.width)} × ${format(target.height)} Pixel · ${format(target.blocks)} Blöcke. Quelle: ${p.description}. Erwartete Quellauflösung: ${format(expected)} dpi${mode==='luftbild'?' (SWISSIMAGE je nach Gebiet)':''}. ${expected+1<l.dpi?'Achtung: Quellendetails unter Druck-DPI, keine künstlichen Details!':''}${mode==='luftbild'&&allowOrthoGaps()?' · Hinweis: Fehlende Orthofoto-Flächen werden im PDF ausdrücklich weiss dargestellt.':''}`;
+      $('quality').textContent=`${style?style.label+' · ':''}${mode==='luftbild'?'SWISSIMAGE-Streaming-PDF (A0-fähig)':'Originaldruck'}: ${l.dpi} dpi · ${format(target.width)} × ${format(target.height)} Pixel · ${format(target.blocks)} Blöcke. Quelle: ${p.description}. Erwartete Quellauflösung: ${format(expected)} dpi${mode==='luftbild'?' (SWISSIMAGE je nach Gebiet)':''}. ${expected+1<l.dpi?'Achtung: Quellendetails unter Druck-DPI, keine künstlichen Details!':''}${mode==='luftbild'&&$('allowMissingOrtho').checked?' · Hinweis: Fehlende SWISSIMAGE-Originaldaten werden zuerst mit dem swisstopo-Bilddienst ergänzt, verbleibende Restlücken nötigenfalls weiss markiert.':''}`;
     }else if(style) $('quality').textContent=`${style.label} · WMS-Schnelldruck: ${l.dpi} dpi als PDF-Ausgaberaster. Kein Original-COG: WMS-Kartenbilder ersetzen die originalen 508-dpi-Druckdaten NICHT.`;
     else {const effective=plan.actualDpi,limit=plan.tiles.length>3200;
       $('quality').textContent=`WMTS-Schnelldruck: ${l.dpi} dpi PDF-Ziel · WMTS-Raster: ${plan.resolution} m/Pixel (≈ ${format(effective)} Quellen-dpi) · ${format(plan.tiles.length)} Kacheln${limit?' · zu viele für Browser':''}. Die WMTS-Bilder ersetzen die originalen Druckdaten NICHT.`;}
@@ -641,38 +638,34 @@ async function downloadPdf(){
       if(mode==='luftbild'&&$('exportSource').value==='original'){
         // IMPORTANT: open the system Save dialog now, while the click still
         // carries user activation. Delayed picker calls fail in Chrome.
-        const output=await openLargePdfOutput((allowOrthoGaps()?'SWISSIMAGE_mit_Datenluecken_':'SWISSIMAGE_')+fileStem()+'.pdf',{onProgress:s=>status(s)});
+        const output=await openLargePdfOutput(($('allowMissingOrtho').checked?'SWISSIMAGE_mit_Datenluecken_':'SWISSIMAGE_')+fileStem()+'.pdf',{onProgress:s=>status(s)});
         const streamed=new IncrementalA0Pdf(output.sink,{
           pageWidthMm:l.w,pageHeightMm:l.h,title:'SWISSIMAGE Luftbild '+fileStem(),scale:l.scale
         });
         try{
           await streamed.start();
-          const {nativeDpi,gapBlocks}=await createOriginalRasterPdf(l,mode,selectedRegion,[...$('mapFiles').files],{
+          const {nativeDpi,gapBlocks,fallbackBlocks}=await createOriginalRasterPdf(l,mode,selectedRegion,[...$('mapFiles').files],{
             signal,onProgress:s=>status(s),streamPdf:streamed,
-            allowMissingOrtho:allowOrthoGaps(),
+            allowMissingOrtho:$('allowMissingOrtho').checked,
             drawStreamOverlay:overlayStream
           });
           if(signal.aborted)throw abortErr();
           const info=await streamed.finish();
           if(output.reveal)await output.reveal();
-          // Statusmeldung ohne verschachtelte Template-Literale: vermeidet einen Syntaxfehler beim Laden.
-          const gapNotice=gapBlocks
-            ? ` ACHTUNG: ${format(gapBlocks)} Bildblöcke mit fehlenden Originaldaten; weisse Flächen im PDF.`
-            : '';
-          status(`SWISSIMAGE-Druck-PDF fertig: ${l.w} × ${l.h} mm · ${l.dpi} dpi · ${format(info.images)} Bildblöcke · ${format(info.bytes/1e6,1)} MB · Quelle effektiv ca. ${Math.round(nativeDpi)} dpi.${gapNotice} Drucken mit 100 %.`,gapBlocks?'warning':'success');
+          status(`SWISSIMAGE-Druck-PDF fertig: ${l.w} × ${l.h} mm · ${l.dpi} dpi · ${format(info.images)} Bildblöcke · ${format(info.bytes/1e6,1)} MB · Quelle effektiv ca. ${Math.round(nativeDpi)} dpi.${fallbackBlocks?` ${format(fallbackBlocks)} Bildblöcke ausserhalb/ohne Originaldaten wurden mit dem swisstopo-Bilddienst ergänzt.`:''}${gapBlocks?` ACHTUNG: ${format(gapBlocks)} Bildblöcke bleiben als weisse Restlücken sichtbar.`:''} Drucken mit 100 %.`,gapBlocks?'warning':'success');
         }catch(e){await streamed.abort().catch(()=>{});throw e;}
         return;
       }
       if($('exportSource').value==='original'){
-        const {pdf,nativeDpi}=await createOriginalRasterPdf(l,mode,selectedRegion,[...$('mapFiles').files],{
+        const {pdf,nativeDpi,gapBlocks,fallbackBlocks}=await createOriginalRasterPdf(l,mode,selectedRegion,[...$('mapFiles').files],{
           signal,onProgress:s=>status(s),freshPdf,addAttribution,
           drawPdfOverlay:overlayPdf,
           drawStreamOverlay:overlayStream,
-          allowMissingOrtho:allowOrthoGaps()
+          allowMissingOrtho:$('allowMissingOrtho').checked
         });
         if(signal.aborted)throw abortErr();
         pdf.save('Original_'+l.dpi+'dpi_'+fileStem()+'.pdf');
-        status(`Druck-PDF mit ${l.dpi} dpi erstellt (Quelle effektiv ca. ${Math.round(nativeDpi)} dpi). Massstab beim Druck 100 %.`, 'success');
+        status(`Druck-PDF mit ${l.dpi} dpi erstellt (Quelle effektiv ca. ${Math.round(nativeDpi)} dpi).${fallbackBlocks?` ${format(fallbackBlocks)} Bildblöcke wurden mit dem swisstopo-Bilddienst ergänzt.`:''}${gapBlocks?` ${format(gapBlocks)} Blöcke bleiben als weisse Restlücken markiert.`:''} Massstab beim Druck 100 %.`, gapBlocks?'warning':'success');
         return;
       }
       const pdf=await pdfMap(l,signal);if(signal.aborted)throw abortErr();
@@ -853,7 +846,7 @@ $('selectCanton').addEventListener('click',async()=>{
   }catch(e){status('Kantonswahl fehlgeschlagen: '+errorText(e),'error');}
 });
 $('exportSource').addEventListener('change',()=>{syncAllowMissingOrtho();schedule();});
-$('allowMissingOrtho')?.addEventListener('change',schedule);
+$('allowMissingOrtho').addEventListener('change',()=>{$('allowMissingOrtho').dataset.touched='1';schedule();});
 $('gameGridEnabled').addEventListener('change',()=>{
   if(!$('gameGridEnabled').checked)$('gameGridFullCells').checked=false;
   $('gameGridFullCells').disabled=!$('gameGridEnabled').checked;
@@ -979,6 +972,3 @@ window.addEventListener('resize',()=>schedule());
 syncPaperFields();
 $('gameGridFullCells').disabled=!$('gameGridEnabled').checked;
 schedule(false);
-
-// Startup-Marker für die verständliche Fehleranzeige der HTML-Seite.
-window.__kartengeneratorStarted=true;

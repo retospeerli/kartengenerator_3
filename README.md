@@ -1,3 +1,7 @@
+## Version 3.10.4
+- SWISSIMAGE-Originaldruck ergänzt fehlende Auslands-/Randbereiche automatisch mit dem swisstopo-Bilddienst.
+- Nur wenn auch dort kein Bild verfügbar ist und die Exportoption aktiv bleibt, werden Restlücken weiss markiert.
+
 # Schweizer Kartengenerator v3.7 – vollständige Spielfeldkacheln
 
 **Update des vollständigen v3.6-Projekts für GitHub Pages.** Alle bestehenden Einstellungen, Datenquellen, Druckmassstäbe, Kartentypen, Gemeinde-/Kantonsmasken, Höhenlinien, Büchlein und bisherigen Exporte bleiben im Projekt enthalten.

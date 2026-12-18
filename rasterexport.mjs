@@ -1,8 +1,19 @@
-import {toPaper} from './core.mjs?v=3.3';
+import {toPaper,wmsGetMapUrl} from './core.mjs?v=3.3';
 import {choosePrintProduct,discoverPrintAssets,printPixels,expectedNativeDpi,verifyTileCoverage} from './printdata.mjs?v=3.3';
 import {applyGeometryPath,highlightParts} from './regions.mjs?v=3.3';
 const MASK_LIGHTEN_ALPHA=.26;
 
+
+async function fetchSwissimageFallback(bounds,w,h,signal){
+  const url=wmsGetMapUrl('ch.swisstopo.swissimage',bounds,Math.max(1,Math.round(w)),Math.max(1,Math.round(h)),'image/jpeg');
+  const r=await fetch(url,{signal,cache:'force-cache'});
+  if(!r.ok)throw new Error(`swisstopo-WMS (${r.status})`);
+  const blob=await r.blob();
+  const bmp=await createImageBitmap(blob);
+  const c=createCanvas(w,h),ctx=c.getContext('2d');
+  ctx.drawImage(bmp,0,0,w,h);
+  return c;
+}
 function intersection(a,b){
   const minE=Math.max(a.minE,b.minE),maxE=Math.min(a.maxE,b.maxE);
   const minN=Math.max(a.minN,b.minN),maxN=Math.min(a.maxN,b.maxN);
@@ -70,7 +81,7 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
   if(!streamPdf&&!globalThis.jspdf?.jsPDF)throw new Error('PDF-Bibliothek nicht geladen.');
   const total=printPixels(l);
   const allowGaps=mode==='luftbild'&&Boolean(allowMissingOrtho);
-  let gapBlocks=0,gapPixels=0;
+  let gapBlocks=0,gapPixels=0,fallbackBlocks=0,fallbackFailures=0;
   if(total.blocks>12000)throw new Error(`${total.blocks} Druckbildblöcke übersteigen die begrenzte Browserkapazität. Druckmassstab oder DPI anpassen.`);
   onProgress(`Druckraster: ${total.width.toLocaleString('de-CH')} × ${total.height.toLocaleString('de-CH')} Pixel (${l.dpi} dpi) …`);
   let assets,product=choosePrintProduct(l.scale,mode,l.mapStyle);
@@ -170,34 +181,41 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
         while(active.size>14){const [first,entry]=active.entries().next().value;active.delete(first);entry.tif.close?.();}
       }else sources=opened.filter(s=>intersection(s.bounds,rect));
       const coveredByTiles=verifyTileCoverage(rect,sources.map(s=>s.bb));
-      if(!coveredByTiles&&!allowGaps)
-        throw new Error(`SWISSIMAGE-Originaldaten fehlen bei LV95 ${Math.round(rect.minE)} / ${Math.round(rect.maxN)} (Block ${ix+1}/${xs}, ${iy+1}/${ys}). Der Ausschnitt kann über die Schweiz hinausreichen. Für einen Druck mit klar gekennzeichneten weissen Datenlücken die Option im Bereich «Export» aktivieren, sonst Ausschnitt oder Massstab anpassen.`);
-      // A missing entire block stays blank: the PDF already has a white page background.
-      // Never render a false air photo or silently treat missing data as complete.
-      if(!sources.length){
-        gapBlocks++;gapPixels+=w*h;count++;
-        if(count%4===0||count===total.blocks){
-          onProgress(`${l.dpi}-dpi-Originaldruck: ${count}/${total.blocks} Blöcke · fehlende SWISSIMAGE-Daten: ${gapBlocks} Blöcke`);
-          await new Promise(resolve=>setTimeout(resolve,0));
-        }
-        continue;
-      }
       let raw=createCanvas(w,h),ctx=raw.getContext('2d');
       ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
       for(const source of sources)await paintSourceBlock(ctx,source,rect,l,total,x0,y0,signal);
       // Check actual TIFF transparency as well as tile bounding boxes:
       // GeoTIFF bounds may cross the border despite having no valid pixels.
-      const pixels=ctx.getImageData(0,0,w,h).data;
+      let pixels=ctx.getImageData(0,0,w,h).data;
       let invisible=0;
       for(let p=3;p<pixels.length;p+=4)if(pixels[p]<250)invisible++;
-      if(invisible&&!allowGaps)
-        throw new Error(`SWISSIMAGE enthält transparente bzw. fehlende Originalbilddaten bei LV95 ${Math.round(rect.minE)} / ${Math.round(rect.maxN)} (Block ${ix+1}/${iy+1}). Kein unvollständiges PDF ausgegeben. Alternativ: «Fehlende Bereiche weiss lassen» unter Export aktivieren.`);
-      if(invisible||!coveredByTiles){
-        gapBlocks++;gapPixels+=invisible;
-        // JPEG transparency could otherwise become black! Composite on true white.
+      const needsFallback=mode==='luftbild'&&(!sources.length||!coveredByTiles||invisible>0);
+      let usedFallback=false;
+      if(needsFallback){
+        try{
+          const fallback=await fetchSwissimageFallback(rect,w,h,signal);
+          const merged=createCanvas(w,h),mctx=merged.getContext('2d');
+          mctx.fillStyle='#ffffff';mctx.fillRect(0,0,w,h);
+          mctx.drawImage(fallback,0,0);
+          if(sources.length)mctx.drawImage(raw,0,0);
+          raw=merged;ctx=mctx;usedFallback=true;fallbackBlocks++;
+          pixels=ctx.getImageData(0,0,w,h).data;invisible=0;
+          for(let p=3;p<pixels.length;p+=4)if(pixels[p]<250)invisible++;
+        }catch(err){
+          fallbackFailures++;
+          if(!allowGaps){
+            const detail=String(err?.message||err);
+            throw new Error(`SWISSIMAGE-Originaldaten fehlen bei LV95 ${Math.round(rect.minE)} / ${Math.round(rect.maxN)} (Block ${ix+1}/${xs}, ${iy+1}/${ys}). swisstopo-Auslandsergänzung nicht verfügbar: ${detail}. Für einen Druck mit weissen Datenlücken die Option im Bereich «Export» aktivieren, sonst Ausschnitt oder Massstab anpassen.`);
+          }
+        }
+      }
+      const unresolvedGaps=(!sources.length&&!usedFallback)||invisible>0||(!coveredByTiles&&!usedFallback);
+      if(unresolvedGaps&&allowGaps){
         const filled=createCanvas(w,h),fill=filled.getContext('2d');
         fill.fillStyle='#ffffff';fill.fillRect(0,0,w,h);
         fill.drawImage(raw,0,0);raw=filled;
+        gapBlocks++;
+        gapPixels+=Math.max(invisible,w*h*(sources.length||usedFallback?0:1));
       }
       const out=colourizeBlock(raw,w,h,region,l,total,x0,y0,mode);
       const pdfX=l.margin+x0/total.width*l.innerW;
@@ -209,14 +227,14 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
       else pdf.addImage(out.toDataURL('image/png'),'PNG',pdfX,pdfY,pdfW,pdfH);
       count++;
       if(count%4===0||count===total.blocks){
-        onProgress(`${l.dpi}-dpi-Originaldruck: ${count}/${total.blocks} Blöcke · Quelle ca. ${Math.round(nativeDpi)} dpi · ${product.description}`);
+        onProgress(`${l.dpi}-dpi-Originaldruck: ${count}/${total.blocks} Blöcke · Quelle ca. ${Math.round(nativeDpi)} dpi · ${product.description}${fallbackBlocks?` · Auslandsergänzung ${fallbackBlocks}`:''}${gapBlocks?` · weisse Lücken ${gapBlocks}`:''}`);
         await new Promise(resolve=>setTimeout(resolve,0));
       }
     }
     if(streamPdf&&drawStreamOverlay)await drawStreamOverlay(streamPdf,l);
     if(!streamPdf&&drawPdfOverlay)drawPdfOverlay(pdf,l);
-    if(gapBlocks){
-      const label='SWISSIMAGE: Weisse Flaechen = fehlende Originaldaten';
+    if(fallbackBlocks||gapBlocks){
+      const label=fallbackBlocks&&gapBlocks?'SWISSIMAGE: swisstopo-Auslandsergaenzung + weisse Restluecken':fallbackBlocks?'SWISSIMAGE: Ausland ausserhalb der Originaldaten mit swisstopo-Bilddienst ergaenzt':'SWISSIMAGE: Weisse Flaechen = fehlende Originaldaten';
       if(streamPdf&&streamPdf.drawTextMm){
         await streamPdf.drawTextMm(label,3,l.h-2.1,{sizePt:7,rgb:[120,35,35]});
       }else if(!streamPdf){
@@ -225,6 +243,6 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
       }
     }
     if(!streamPdf)addAttribution(pdf,l);
-    return {pdf,product,nativeDpi,blocks:total.blocks,gapBlocks,gapPixels};
+    return {pdf,product,nativeDpi,blocks:total.blocks,gapBlocks,gapPixels,fallbackBlocks,fallbackFailures};
   }finally{for(const entry of [...opened,...active.values()])try{entry.tif.close?.();}catch{}}
 }
