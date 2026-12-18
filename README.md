@@ -1,3 +1,21 @@
+## Version 3.10.4-Dreizonen – auf funktionierendem 3.10.4-Farbfix aufbauend
+
+**Die Dreizonendarstellung ist ausschliesslich aktiv, wenn im Bereich «Gebiet farbig hervorheben» eine Gemeinde oder ein Kanton tatsächlich ausgewählt wurde und der Kartentyp «Luftbild» lautet.** Ohne Auswahl bleibt das Luftbild wie zuvor vollständig farbig.
+
+1. **Zone A – ausgewählte Gemeinde bzw. Kanton:** originale SWISSIMAGE-Farben, exakt nach der amtlichen Gebietspolygonmaske. Keine Farb- oder Kontraständerung, auch nicht durch den Verwisch-Pinsel.
+2. **Zone B – übrige Schweiz:** unveränderte Graustufenbehandlung des 3.10.4-Farbfix. Keine Verwischung.
+3. **Zone C – Ausland:** ab amtlicher Schweizer Landesgrenze kontrastärmere und hellere Graustufen. Es wird nur die bestehende swisstopo-Auslandsergänzung verwendet; die Tonänderung verläuft über 650 m ausschliesslich auf der Auslandsseite.
+
+**Neu: Manueller Verwisch-Pinsel für Zone C.** Im Menü «Gebiet farbig hervorheben» nach Wahl einer Gemeinde/eines Kantons im Luftbildmodus verfügbar, sobald die Landesgrenze geladen ist. Durch Klicken und Ziehen lassen sich Unterschiede zwischen benachbarten Auslands-Bildkacheln nicht-destruktiv abschwächen. Pinseldurchmesser (25–2000 m), Stärke (5–100 %) und Weichheit (10–100 %) sind einstellbar. Der Radierer entfernt lokale Verwischpunkte. Einzelne Striche lassen sich rückgängig machen oder insgesamt löschen. **Zone A und Zone B werden dabei pixelgenau nicht verändert.**
+
+Pinselstriche werden nach LV95-Koordinaten lokal im Browser abgelegt und zusammen mit Routen und Spielfiguren im bisherigen Spielfeld-JSON exportiert/importiert. Die Korrektur erscheint in Kartenvorschau, WMTS-Schnelldruck und Original-/SWISSIMAGE-Druck-PDF. Druckformat, tatsächlicher Massstab und geografische Geometrien werden durch den Pinsel nicht verändert.
+
+Die Original-Luftbilder der Schweiz werden nicht überschrieben. Die Pinseländerung ist eine eigenständige nachträgliche Graustufen-Darstellung ausschliesslich ausserhalb der Landesgrenze. Die automatische Dreizonen-Abgrenzung benötigt die amtliche Landesgeometrie aus swisstopo. Falls dieser Dienst ausfällt, werden keine Auslandsstriche angewendet; die Gemeinde-/Kantonsfarbe bleibt erhalten.
+
+**Tests:** `node --test tests/*.test.mjs`. Die statische App kann auf GitHub Pages ohne Backend betrieben werden, der Datenabruf benötigt Internet.
+
+---
+
 ## Version 3.10.4
 - SWISSIMAGE-Originaldruck ergänzt fehlende Auslands-/Randbereiche automatisch mit dem swisstopo-Bilddienst.
 - Nur wenn auch dort kein Bild verfügbar ist und die Exportoption aktiv bleibt, werden Restlücken weiss markiert.

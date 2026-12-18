@@ -60,8 +60,8 @@ export async function paintSourceBlock(ctx,source,rect,l,total,x0,y0,signal){
   return true;
 }
 /** If a canton or commune is selected: gray outside, full colour inside, including polygon holes. */
-export function colourizeBlock(raw,w,h,region,l,total,x0,y0,mode){
-  if(mode==='luftbild'&&region)return renderAerialZones(raw,w,h,region,region.swissLandGeometry,l,total,x0,y0);
+export function colourizeBlock(raw,w,h,region,l,total,x0,y0,mode,smudges=[]){
+  if(mode==='luftbild'&&region)return renderAerialZones(raw,w,h,region,region.swissLandGeometry,l,total,x0,y0,smudges);
   if(mode!=='grau'&&!region)return raw;
   const out=createCanvas(w,h),ctx=out.getContext('2d');
   ctx.filter='grayscale(1)';ctx.drawImage(raw,0,0);ctx.filter='none';
@@ -79,7 +79,7 @@ export function colourizeBlock(raw,w,h,region,l,total,x0,y0,mode){
   return out;
 }
 /** Open TIFFs by Range requests, then draw and embed one page at 508 dpi in 512x512 chunks. */
-export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,onProgress=()=>{},freshPdf,addAttribution,drawPdfOverlay=null,drawStreamOverlay=null,allowMissingOrtho=false,maxSources=12000,streamPdf=null}={}){
+export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,onProgress=()=>{},freshPdf,addAttribution,drawPdfOverlay=null,drawStreamOverlay=null,allowMissingOrtho=false,smudges=[],maxSources=12000,streamPdf=null}={}){
   if(!globalThis.GeoTIFF?.fromUrl)throw new Error('GeoTIFF.js nicht geladen. Internet/CDN prüfen.');
   if(!streamPdf&&!globalThis.jspdf?.jsPDF)throw new Error('PDF-Bibliothek nicht geladen.');
   const total=printPixels(l);
@@ -220,7 +220,7 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
         gapBlocks++;
         gapPixels+=Math.max(invisible,w*h*(sources.length||usedFallback?0:1));
       }
-      const out=colourizeBlock(raw,w,h,region,l,total,x0,y0,mode);
+      const out=colourizeBlock(raw,w,h,region,l,total,x0,y0,mode,smudges);
       const pdfX=l.margin+x0/total.width*l.innerW;
       const pdfY=l.margin+y0/total.height*l.innerH;
       const pdfW=w/total.width*l.innerW,pdfH=h/total.height*l.innerH;

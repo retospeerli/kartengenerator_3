@@ -60,3 +60,10 @@ html,body{min-height:100%;}
 
 .export-gap-choice{padding:10px 12px;margin-top:12px;border:1px solid #e7d8bf;background:#fffcf6;border-radius:8px}.export-gap-choice .checkline{font-size:12px;color:#5c4a2e}.export-gap-choice p{margin-left:23px}
 .messages.warning{color:#755225;background:#fff4df}
+
+/* Only in active aerial colour-selection mode: foreign-source seam brush. */
+.smudge-area{margin-top:13px;padding:11px;border:1px solid #d9e5ee;border-radius:8px;background:#f7fafc}
+.smudge-area .two{gap:8px}
+.smudge-area .two button{font-size:11px;padding:8px 5px}
+.smudge-area #smudgeTool[aria-pressed="true"]{background:#e2f2ff;border-color:#1672c9;color:#125d9f}
+.sheet.tool-smudge canvas{cursor:crosshair}

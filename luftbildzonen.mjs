@@ -6,6 +6,7 @@
  * The whole function operates on pixels, never reprojects or changes map scale.
  */
 import {applyGeometryPath} from './regions.mjs?v=3.3';
+import {smudgeForeignPixels} from './verwisch.mjs?v=3.10.4-dreizonen';
 
 export const FOREIGN_FADE_METRES=650;
 const WHITE_WASH=.26;  // v3.10.4 value: DO NOT change Swiss grey treatment
@@ -96,7 +97,7 @@ export function applyThreeZones(original, swissGrey, selectedMask, nationalMask,
   }
   return out;
 }
-export function renderAerialZones(raw,w,h,region,land,l,total,x0=0,y0=0){
+export function renderAerialZones(raw,w,h,region,land,l,total,x0=0,y0=0,smudges=[]){
   // Only when a commune/canton is explicitly selected; otherwise entirely
   // untouched SWISSIMAGE (the original v3.10.4 behaviour).
   if(!region?.geometry)return raw;
@@ -110,8 +111,9 @@ export function renderAerialZones(raw,w,h,region,land,l,total,x0=0,y0=0){
   const selected=getMask(region.geometry,w,h,trans,rect);
   const swiss=land?getMask(land,w,h,trans,rect):new Uint8ClampedArray(w*h).fill(255);
   const border=land?graduatedBorderMask(land,w,h,l,total,x0,y0,rect):new Uint8ClampedArray(w*h);
-  const result=applyThreeZones(octx.getImageData(0,0,w,h).data,
+  const zones=applyThreeZones(octx.getImageData(0,0,w,h).data,
     gctx.getImageData(0,0,w,h).data,selected,swiss,border,w,h);
+  const result=land&&smudges.length?smudgeForeignPixels(zones,w,h,selected,swiss,rect,smudges):zones;
   const output=canvas(w,h),ctx=output.getContext('2d'),image=ctx.createImageData(w,h);
   image.data.set(result);ctx.putImageData(image,0,0);
   return output;
