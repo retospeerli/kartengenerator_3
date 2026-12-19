@@ -73,3 +73,7 @@ html,body{min-height:100%;}
 .country-zone-status[data-state="success"]{background:#edf5f1;border-color:#87ab98}
 .country-zone-status[data-state="error"]{background:#fff1ef;border-color:#d77d78;color:#802d25}
 .country-zone-status[data-state="loading"]{background:#f1f4f9;border-color:#9cabc5}
+
+/* Display-only brush layer; never part of the PDF, pan/zoom matches preview. */
+.sheet #smudgeOverlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.35;transform-origin:0 0;}
+.sheet #smudgeOverlay[hidden]{display:none!important}

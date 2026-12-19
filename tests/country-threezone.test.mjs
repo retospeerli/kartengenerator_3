@@ -42,7 +42,7 @@ test('failed country fetch rejects explicitly rather than claiming all pixels ar
 test('foreign tone has a visible luminance separation even directly behind the border',()=>{
  const original=new Uint8ClampedArray([50,150,45,255,50,150,45,255,50,150,45,255]);
  const swiss=new Uint8ClampedArray([137,137,137,255,137,137,137,255,137,137,137,255]);
- const actual=applyThreeZones(original,swiss,Uint8Array.of(255,0,0),Uint8Array.of(255,255,0),Uint8Array.of(0,0,255),3,1);
+ const actual=applyThreeZones(original,swiss,Uint8Array.of(255,0,0),Uint8Array.of(255,255,0),3,1);
  assert.deepEqual([...actual.slice(0,4)],[50,150,45,255]);
  assert.deepEqual([...actual.slice(4,8)],[137,137,137,255]);
  assert.ok(actual[8]-actual[4]>30,'exterior must not resemble Swiss grayscale');

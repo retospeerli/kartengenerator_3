@@ -1,11 +1,11 @@
-# Schweizer Kartengenerator 3.15 – sichtbare Auslandszone
+# Schweizer Kartengenerator 3.16 – exakte Dreizonen-Grenze und rote Verwischmaske
 
-Ausgangspunkt: vollständige Version 3.10.4-Dreizonen. Änderungen an der Landesgrenzenabfrage, der Kontrasttrennung und der sichtbaren Statusmeldung.
+Ausgangspunkt: vollständige Version 3.15. Die tonale Abstufung entlang der Landesgrenze entfällt. Neu: eigenständige, transparente rote Markierung in der Vorschau (35 %). Erst beim PDF-Export werden markierte Auslandsbereiche weichgezeichnet.
 
 **Bei ausgewählter Gemeinde oder ausgewähltem Kanton und Kartentyp Luftbild:**
 - A: ausgewähltes Polygon bitgenau in Originalfarben.
 - B: übrige Schweiz unverändert in den bisherigen Graustufen.
-- C: ab amtlicher Landesgrenze deutlich hellere, kontrastärmere Graustufen (auch direkt an der Grenze), graduell über 650 m.
+- C: ab amtlicher Landesgrenze deutlich hellere, kontrastärmere Graustufen; genau ab der Grenze, überall dieselbe Tonwertkurve, kein Puffer.
 
 Ohne Auswahl bleibt SWISSIMAGE vollständig farbig. Die Landesgrenze wird über das offizielle swisstopo-Layer mit mehreren offiziellen Abrufwegen geladen. Wenn die Landesgrenze nicht geliefert werden kann, wird das ausdrücklich rot angezeigt, mit Schaltfläche «Erneut laden». Die Anwendung meldet niemals «Dreizonen aktiv», solange die Grenze fehlt.
 
@@ -15,13 +15,13 @@ Ohne Auswahl bleibt SWISSIMAGE vollständig farbig. Die Landesgrenze wird über 
 
 1. **Zone A – ausgewählte Gemeinde bzw. Kanton:** originale SWISSIMAGE-Farben, exakt nach der amtlichen Gebietspolygonmaske. Keine Farb- oder Kontraständerung, auch nicht durch den Verwisch-Pinsel.
 2. **Zone B – übrige Schweiz:** unveränderte Graustufenbehandlung des 3.10.4-Farbfix. Keine Verwischung.
-3. **Zone C – Ausland:** ab amtlicher Schweizer Landesgrenze kontrastärmere und hellere Graustufen. Es wird nur die bestehende swisstopo-Auslandsergänzung verwendet; die Tonänderung verläuft über 650 m ausschliesslich auf der Auslandsseite.
+3. **Zone C – Ausland:** ab amtlicher Schweizer Landesgrenze kontrastärmere und hellere Graustufen. Es wird nur die bestehende swisstopo-Auslandsergänzung verwendet; die Tonänderung wechselt unmittelbar an der amtlichen Landesgrenze ohne Übergangsstreifen.
 
 **Neu: Manueller Verwisch-Pinsel für Zone C.** Im Menü «Gebiet farbig hervorheben» nach Wahl einer Gemeinde/eines Kantons im Luftbildmodus verfügbar, sobald die Landesgrenze geladen ist. Durch Klicken und Ziehen lassen sich Unterschiede zwischen benachbarten Auslands-Bildkacheln nicht-destruktiv abschwächen. Pinseldurchmesser (25–2000 m), Stärke (5–100 %) und Weichheit (10–100 %) sind einstellbar. Der Radierer entfernt lokale Verwischpunkte. Einzelne Striche lassen sich rückgängig machen oder insgesamt löschen. **Zone A und Zone B werden dabei pixelgenau nicht verändert.**
 
-Pinselstriche werden nach LV95-Koordinaten lokal im Browser abgelegt und zusammen mit Routen und Spielfiguren im bisherigen Spielfeld-JSON exportiert/importiert. Die Korrektur erscheint in Kartenvorschau, WMTS-Schnelldruck und Original-/SWISSIMAGE-Druck-PDF. Druckformat, tatsächlicher Massstab und geografische Geometrien werden durch den Pinsel nicht verändert.
+Pinselstriche werden nach LV95-Koordinaten lokal im Browser abgelegt und zusammen mit Routen und Spielfiguren im bisherigen Spielfeld-JSON exportiert/importiert. Die Vorschau zeigt ausschliesslich die transparente rote Markierungsmaske. Die Verwischung wird erst im WMTS-Schnelldruck und Original-/SWISSIMAGE-Druck-PDF angewendet. Überlappende Nachbarschaftspixel verhindern neue Blocknähte; die rote Ebene wird nie exportiert. Druckformat, tatsächlicher Massstab und geografische Geometrien werden durch den Pinsel nicht verändert.
 
-Die Original-Luftbilder der Schweiz werden nicht überschrieben. Die Pinseländerung ist eine eigenständige nachträgliche Graustufen-Darstellung ausschliesslich ausserhalb der Landesgrenze. Die automatische Dreizonen-Abgrenzung benötigt die amtliche Landesgeometrie aus swisstopo. Falls dieser Dienst ausfällt, werden keine Auslandsstriche angewendet; die Gemeinde-/Kantonsfarbe bleibt erhalten.
+Die Original-Luftbilder der Schweiz werden nicht überschrieben. Die Pinseländerung ist eine eigenständige nachträgliche Graustufen-Darstellung ausschliesslich ausserhalb der Landesgrenze. Die automatische Dreizonen-Abgrenzung benötigt die amtliche Landesgeometrie aus swisstopo. Falls dieser Dienst ausfällt, werden keine Auslandsstriche angewendet; die Gemeinde-/Kantonsfarbe bleibt in der Vorschau erhalten. Der hervorgehobene Luftbild-PDF-Export wartet auf die amtliche Geometrie bzw. bricht mit klarer Fehlermeldung ab.
 
 **Tests:** `node --test tests/*.test.mjs`. Die statische App kann auf GitHub Pages ohne Backend betrieben werden, der Datenabruf benötigt Internet.
 

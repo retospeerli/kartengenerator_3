@@ -1,42 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {applyThreeZones,FOREIGN_FADE_METRES} from '../luftbildzonen.mjs';
+import {applyThreeZones,renderAerialZones} from '../luftbildzonen.mjs';
 
-test('nur die gewählte Gemeinde bleibt farbig; übrige Schweiz exakt im vorhandenen Grauraster',()=>{
- const raw=new Uint8ClampedArray([10,170,40,255, 40,110,220,255, 220,210,205,255]);
- const base=new Uint8ClampedArray([123,123,123,255, 144,144,144,255, 230,230,230,255]);
- const actual=applyThreeZones(raw,base,new Uint8Array([255,0,0]),new Uint8Array([255,255,0]),new Uint8Array([0,0,0]),3,1);
- assert.deepEqual(Array.from(actual.slice(0,4)),[10,170,40,255], 'farbiges Gemeindegebiet muss bitgenau original bleiben');
- assert.deepEqual(Array.from(actual.slice(4,8)),[144,144,144,255], 'Restschweiz darf nicht aufgehellt werden');
- assert.equal(actual[8],actual[9]);assert.equal(actual[9],actual[10]);
- assert.notEqual(actual[8],230, 'Ausland wird gesondert angepasst');
+test('Gemeinde original, übrige Schweiz unverändert, Ausland eigene Graustufen',()=>{
+ const raw=new Uint8ClampedArray([10,170,40,255,40,110,220,255,220,210,205,255]);
+ const base=new Uint8ClampedArray([123,123,123,255,144,144,144,255,230,230,230,255]);
+ const actual=applyThreeZones(raw,base,Uint8Array.of(255,0,0),Uint8Array.of(255,255,0),3,1);
+ assert.deepEqual([...actual.slice(0,4)],[10,170,40,255]);
+ assert.deepEqual([...actual.slice(4,8)],[144,144,144,255]);
+ assert.equal(actual[8],actual[9]);assert.equal(actual[9],actual[10]);assert.notEqual(actual[8],230);
 });
-test('Auslands-Anpassung geht graduell ausschliesslich Richtung Ausland',()=>{
- const raw=new Uint8ClampedArray([200,210,220,255, 200,210,220,255]);
- const gray=new Uint8ClampedArray([210,210,210,255, 210,210,210,255]);
- const near=applyThreeZones(raw,gray,new Uint8Array([0,0]),new Uint8Array([0,0]),new Uint8Array([255,0]),2,1);
- assert.ok(near[4]>near[0], 'das ferne Ausland ist heller, aber die hellere Zone beginnt unmittelbar an der Staatsgrenze');
+test('no strips: identical foreign brightness for identical source, immediately at national border',()=>{
+ const count=100,raw=new Uint8ClampedArray(count*4),gray=new Uint8ClampedArray(count*4);
+ for(let i=0;i<count;i++){raw.set([100,125,130,255],i*4);gray.set([125,125,125,255],i*4);}
+ const swiss=new Uint8Array(count);swiss.fill(255,0,49);
+ const actual=applyThreeZones(raw,gray,new Uint8Array(count),swiss,count,1);
+ assert.equal(actual[48*4],125);
+ assert.ok(actual[49*4]>160);
+ for(let i=49;i<count;i++)assert.equal(actual[i*4],actual[49*4]);
 });
-test('Ohne Gemeinde-/Kantonsauswahl keine Änderung der Luftbildquelle; Zone ca. 650 m',()=>{
- assert.equal(FOREIGN_FADE_METRES,650);
+test('without selection raw canvas returned unchanged',()=>{
+ const raw={};
+ assert.strictEqual(renderAerialZones(raw,100,100,null,null,null,null),raw);
 });
-
-test('A, B und C sind klar unterscheidbar: Ausland schon direkt am Grenzstrich heller',()=>{
- const source=new Uint8ClampedArray([50,130,35,255, 80,80,80,255, 80,80,80,255, 80,80,80,255]);
- const swissGrey=new Uint8ClampedArray([130,130,130,255, 125,125,125,255, 125,125,125,255, 125,125,125,255]);
- const actual=applyThreeZones(source,swissGrey,new Uint8Array([255,0,0,0]),new Uint8Array([255,255,0,0]),new Uint8Array([0,0,255,0]),4,1);
- assert.deepEqual([...actual.slice(0,4)],[50,130,35,255]); // A completely unchanged
- assert.deepEqual([...actual.slice(4,8)],[125,125,125,255]); // B exactly unchanged
- assert.ok(actual[8] >= 150,'C at the border must already be much brighter than B');
- assert.ok(actual[12]>actual[8],'abroad gradually becomes even lighter');
- assert.equal(actual[8],actual[9]);assert.equal(actual[12],actual[13]);
-});
-
-test('National mask may never be silently assumed to cover whole sheet',async()=>{
+test('polygon path is not stroked or distance-buffered; missing geometry is explicit',async()=>{
  const {readFileSync}=await import('node:fs');
  const zoneFile=readFileSync(new URL('../luftbildzonen.mjs',import.meta.url),'utf8');
  const app=readFileSync(new URL('../app.js',import.meta.url),'utf8');
  assert.match(app,/DREIZONEN NICHT VOLLSTÄNDIG/);
  assert.match(app,/resetSwissLandGeometry/);
  assert.match(zoneFile,/land\?getMask/);
+ assert.doesNotMatch(zoneFile,/graduatedBorderMask|FOREIGN_FADE|ctx\.stroke\(/);
 });

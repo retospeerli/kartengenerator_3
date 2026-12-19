@@ -1,8 +1,9 @@
-import {toPaper} from './core.mjs?v=3.15';
-import {wmsGetMapUrl} from './mapservice.mjs?v=3.15';
-import {renderAerialZones} from './luftbildzonen.mjs?v=3.15';
-import {choosePrintProduct,discoverPrintAssets,printPixels,expectedNativeDpi,verifyTileCoverage} from './printdata.mjs?v=3.15';
-import {applyGeometryPath,highlightParts} from './regions.mjs?v=3.15';
+import {toPaper} from './core.mjs?v=3.16';
+import {wmsGetMapUrl} from './mapservice.mjs?v=3.16';
+import {renderAerialZones} from './luftbildzonen.mjs?v=3.16';
+import {SMUDGE_HALO,smudgesIntersect} from './verwisch.mjs?v=3.16';
+import {choosePrintProduct,discoverPrintAssets,printPixels,expectedNativeDpi,verifyTileCoverage} from './printdata.mjs?v=3.16';
+import {applyGeometryPath,highlightParts} from './regions.mjs?v=3.16';
 const MASK_LIGHTEN_ALPHA=.26;
 
 
@@ -165,10 +166,16 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
     for(let iy=0;iy<ys;iy++)for(let ix=0;ix<xs;ix++){
       if(signal?.aborted)throw new DOMException('Abgebrochen','AbortError');
       const x0=ix*chunk,y0=iy*chunk,w=Math.min(chunk,total.width-x0),h=Math.min(chunk,total.height-y0);
-      const rect={minE:l.b.minE+x0/total.width*l.groundW,
-        maxE:l.b.minE+(x0+w)/total.width*l.groundW,
-        maxN:l.b.maxN-y0/total.height*l.groundH,
-        minN:l.b.maxN-(y0+h)/total.height*l.groundH};
+      const boundsFor=(x,y,width,height)=>({minE:l.b.minE+x/total.width*l.groundW,
+        maxE:l.b.minE+(x+width)/total.width*l.groundW,
+        maxN:l.b.maxN-y/total.height*l.groundH,
+        minN:l.b.maxN-(y+height)/total.height*l.groundH});
+      // Marked blocks need neighbouring source pixels, even across 512px
+      // boundaries. Keep the original output extent and crop after smudging.
+      const halo=mode==='luftbild'&&region?.swissLandGeometry&&smudgesIntersect(smudges,boundsFor(x0,y0,w,h))?SMUDGE_HALO:0;
+      const bx=Math.max(0,x0-halo),by=Math.max(0,y0-halo);
+      const bw=Math.min(total.width,x0+w+halo)-bx,bh=Math.min(total.height,y0+h+halo)-by;
+      const rect=boundsFor(bx,by,bw,bh);
       let sources;
       if(lazy){
         const required=assets.filter(asset=>intersection(tileBounds(asset),rect));
@@ -184,25 +191,25 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
         while(active.size>14){const [first,entry]=active.entries().next().value;active.delete(first);entry.tif.close?.();}
       }else sources=opened.filter(s=>intersection(s.bounds,rect));
       const coveredByTiles=verifyTileCoverage(rect,sources.map(s=>s.bb));
-      let raw=createCanvas(w,h),ctx=raw.getContext('2d');
+      let raw=createCanvas(bw,bh),ctx=raw.getContext('2d');
       ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
-      for(const source of sources)await paintSourceBlock(ctx,source,rect,l,total,x0,y0,signal);
+      for(const source of sources)await paintSourceBlock(ctx,source,rect,l,total,bx,by,signal);
       // Check actual TIFF transparency as well as tile bounding boxes:
       // GeoTIFF bounds may cross the border despite having no valid pixels.
-      let pixels=ctx.getImageData(0,0,w,h).data;
+      let pixels=ctx.getImageData(0,0,bw,bh).data;
       let invisible=0;
       for(let p=3;p<pixels.length;p+=4)if(pixels[p]<250)invisible++;
       const needsFallback=mode==='luftbild'&&(!sources.length||!coveredByTiles||invisible>0);
       let usedFallback=false;
       if(needsFallback){
         try{
-          const fallback=await fetchSwissimageFallback(rect,w,h,signal);
-          const merged=createCanvas(w,h),mctx=merged.getContext('2d');
-          mctx.fillStyle='#ffffff';mctx.fillRect(0,0,w,h);
+          const fallback=await fetchSwissimageFallback(rect,bw,bh,signal);
+          const merged=createCanvas(bw,bh),mctx=merged.getContext('2d');
+          mctx.fillStyle='#ffffff';mctx.fillRect(0,0,bw,bh);
           mctx.drawImage(fallback,0,0);
           if(sources.length)mctx.drawImage(raw,0,0);
           raw=merged;ctx=mctx;usedFallback=true;fallbackBlocks++;
-          pixels=ctx.getImageData(0,0,w,h).data;invisible=0;
+          pixels=ctx.getImageData(0,0,bw,bh).data;invisible=0;
           for(let p=3;p<pixels.length;p+=4)if(pixels[p]<250)invisible++;
         }catch(err){
           fallbackFailures++;
@@ -214,13 +221,18 @@ export async function createOriginalRasterPdf(l,mode,region,localFiles,{signal,o
       }
       const unresolvedGaps=(!sources.length&&!usedFallback)||invisible>0||(!coveredByTiles&&!usedFallback);
       if(unresolvedGaps&&allowGaps){
-        const filled=createCanvas(w,h),fill=filled.getContext('2d');
-        fill.fillStyle='#ffffff';fill.fillRect(0,0,w,h);
+        const filled=createCanvas(bw,bh),fill=filled.getContext('2d');
+        fill.fillStyle='#ffffff';fill.fillRect(0,0,bw,bh);
         fill.drawImage(raw,0,0);raw=filled;
         gapBlocks++;
-        gapPixels+=Math.max(invisible,w*h*(sources.length||usedFallback?0:1));
+        gapPixels+=Math.max(invisible,bw*bh*(sources.length||usedFallback?0:1));
       }
-      const out=colourizeBlock(raw,w,h,region,l,total,x0,y0,mode,smudges);
+      const rendered=colourizeBlock(raw,bw,bh,region,l,total,bx,by,mode,smudges);
+      let out=rendered;
+      if(halo){
+        out=createCanvas(w,h);
+        out.getContext('2d').drawImage(rendered,x0-bx,y0-by,w,h,0,0,w,h);
+      }
       const pdfX=l.margin+x0/total.width*l.innerW;
       const pdfY=l.margin+y0/total.height*l.innerH;
       const pdfW=w/total.width*l.innerW,pdfH=h/total.height*l.innerH;

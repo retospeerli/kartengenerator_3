@@ -1,22 +1,23 @@
-import {PAPER,SOURCES,RESOLUTIONS,layout,tilePlan,resolutionZoom,tileSpan,enumerateTiles,tileUrl,toPaper} from './core.mjs?v=3.15';
-import {getHeightGrid,newHeightGrid,estimatedHeightTileCount} from './heights.mjs?v=3.15';
-import {computeContours,svgForContours} from './contours.mjs?v=3.15';
-import {choosePrintProduct,expectedNativeDpi,printPixels} from './printdata.mjs?v=3.15';
-import {cartographyForScale,cartographyDescription} from './cartography.mjs?v=3.15';
-import {CANTONS,searchRegions,getRegionGeometry,getAdjacentLakeGeometry,getSwissLandGeometry,resetSwissLandGeometry,geometryContainsPoint,fitRegion,applyGeometryPath,highlightParts,simplifyGeometryForPreview} from './regions.mjs?v=3.15';
-import {createOriginalRasterPdf,colourizeBlock} from './rasterexport.mjs?v=3.15';
-import {wmsGetMapUrl,printedBlockBounds} from './mapservice.mjs?v=3.15';
-import {IncrementalA0Pdf,openLargePdfOutput} from './streamedpdf.mjs?v=3.15';
-import {ContourBookletPdf} from './contourbook.mjs?v=3.15';
-import {buildGameGrid,drawGameGridCanvas,drawGameGridPdf,drawGameGridStreaming,maskIncompleteCanvas,maskIncompletePdf,maskIncompleteStreaming,pointInFullGrid} from './grid.mjs?v=3.15';
-import {calculateRoute} from './routing.mjs?v=3.15';
-import {SPIELFARBEN,TRANSPORT,safeDrawing,drawingCount,drawingLength,drawGameDrawingCanvas,drawGameDrawingPdf,drawGameDrawingStreaming,findDrawingAt,drawingGridSvg} from './spiel.mjs?v=3.15';
+import {PAPER,SOURCES,RESOLUTIONS,layout,tilePlan,resolutionZoom,tileSpan,enumerateTiles,tileUrl,toPaper} from './core.mjs?v=3.16';
+import {getHeightGrid,newHeightGrid,estimatedHeightTileCount} from './heights.mjs?v=3.16';
+import {computeContours,svgForContours} from './contours.mjs?v=3.16';
+import {choosePrintProduct,expectedNativeDpi,printPixels} from './printdata.mjs?v=3.16';
+import {cartographyForScale,cartographyDescription} from './cartography.mjs?v=3.16';
+import {CANTONS,searchRegions,getRegionGeometry,getAdjacentLakeGeometry,getSwissLandGeometry,resetSwissLandGeometry,fitRegion,applyGeometryPath,highlightParts,simplifyGeometryForPreview} from './regions.mjs?v=3.16';
+import {createOriginalRasterPdf,colourizeBlock} from './rasterexport.mjs?v=3.16';
+import {wmsGetMapUrl,printedBlockBounds} from './mapservice.mjs?v=3.16';
+import {IncrementalA0Pdf,openLargePdfOutput} from './streamedpdf.mjs?v=3.16';
+import {ContourBookletPdf} from './contourbook.mjs?v=3.16';
+import {buildGameGrid,drawGameGridCanvas,drawGameGridPdf,drawGameGridStreaming,maskIncompleteCanvas,maskIncompletePdf,maskIncompleteStreaming,pointInFullGrid,excludedGridRects} from './grid.mjs?v=3.16';
+import {calculateRoute} from './routing.mjs?v=3.16';
+import {SPIELFARBEN,TRANSPORT,safeDrawing,drawingCount,drawingLength,drawGameDrawingCanvas,drawGameDrawingPdf,drawGameDrawingStreaming,findDrawingAt,drawingGridSvg} from './spiel.mjs?v=3.16';
 
-import {renderAerialZones} from './luftbildzonen.mjs?v=3.15';
-import {validateSmudges,SMUDGE_LIMIT,SMUDGE_DIAMETER_DEFAULT} from './verwisch.mjs?v=3.15';
+import {renderAerialZones,foreignPreviewMask} from './luftbildzonen.mjs?v=3.16';
+import {validateSmudges,SMUDGE_LIMIT,SMUDGE_DIAMETER_DEFAULT,SMUDGE_HALO,smudgesIntersect} from './verwisch.mjs?v=3.16';
 
 const $=id=>document.getElementById(id);
 const sheet=$('sheet'),canvas=$('preview'),ctx=canvas.getContext('2d');
+const smudgeOverlay=$('smudgeOverlay'),smudgeCtx=smudgeOverlay.getContext('2d');
 const inputs=['paper','orientation','customWidth','customHeight','east','north','scale','mapStyle','margin','dpi','interval','sampling','stroke','majorEvery','gameGridStep'];
 const cache=new Map(),mapPreviewCache=new Map();let mode='karte',contourResult=null,contourLayout=null,aborter=null,renderTimer=null,working=false,selectedRegion=null;
 let regionGeneration=0,regionController=null,lakeController=null,searchController=null;
@@ -39,7 +40,6 @@ function requestSwissLandFor(selection){
   return getSwissLandGeometry().then(land=>{
     if(selectedRegion!==selection)return;
     selection.swissLandGeometry=land;
-    selection.previewSwissLandGeometry=simplifyGeometryForPreview(land,5);
     selection.landState='success';
     updateCountryZoneStatus();schedule(false);
   }).catch(err=>{
@@ -91,6 +91,7 @@ function clampView(){
 }
 function applyView(){
   clampView();canvas.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.zoom})`;
+  smudgeOverlay.style.transform=canvas.style.transform;
   updateViewStatus();
 }
 function visualZoom(factor,clientX=null,clientY=null){
@@ -113,6 +114,59 @@ const drawingHistory=[];
 let smudgeStrokes=[];
 try{smudgeStrokes=validateSmudges(JSON.parse(localStorage.getItem('ch-kartengenerator-ausland-verwisch-v1')||'[]'));}catch{}
 let smudgeActive=false,smudgePointer=null;
+let smudgePreview=null,smudgeFrame=null;
+const smudgeHistory=[];
+function rememberSmudges(){
+  smudgeHistory.push(JSON.stringify(smudgeStrokes));
+  if(smudgeHistory.length>30)smudgeHistory.shift();
+}
+// Separate display-only layer. No filters or imagery downloads while painting.
+function redrawSmudgeOverlay(){
+  smudgeFrame=null;
+  smudgeCtx.setTransform(1,0,0,1,0,0);
+  smudgeCtx.clearRect(0,0,smudgeOverlay.width,smudgeOverlay.height);
+  const p=smudgePreview;
+  if(!p||mode!=='luftbild'||p.region!==selectedRegion||!smudgeStrokes.length)return;
+  const {l,mask,sx,sy,sw,sh,grid}=p;
+  smudgeCtx.save();
+  smudgeCtx.beginPath();smudgeCtx.rect(sx,sy,sw,sh);smudgeCtx.clip();
+  smudgeCtx.fillStyle='#ff2020';
+  // Paint opaque discs into a single overlay; CSS sets overall opacity to 35%.
+  // Overlapping strokes therefore never darken or obscure the map.
+  for(const stroke of smudgeStrokes){
+    const rx=stroke.diameter/2/l.groundW*sw,ry=stroke.diameter/2/l.groundH*sh;
+    smudgeCtx.beginPath();
+    for(const pt of stroke.points){
+      const x=sx+(pt.e-l.b.minE)/l.groundW*sw,y=sy+(l.b.maxN-pt.n)/l.groundH*sh;
+      if(x+rx<sx||x-rx>sx+sw||y+ry<sy||y-ry>sy+sh)continue;
+      smudgeCtx.moveTo(x+rx,y);smudgeCtx.ellipse(x,y,rx,ry,0,0,Math.PI*2);
+    }
+    smudgeCtx.fill();
+  }
+  smudgeCtx.globalCompositeOperation='destination-in';
+  smudgeCtx.drawImage(mask,sx,sy);
+  smudgeCtx.restore();
+  const kx=smudgeOverlay.width/l.w,ky=smudgeOverlay.height/l.h;
+  for(const r of excludedGridRects(l,grid))smudgeCtx.clearRect(r.x*kx,r.y*ky,r.w*kx,r.h*ky);
+}
+function queueSmudgeOverlay(){
+  if(smudgeFrame===null)smudgeFrame=requestAnimationFrame(redrawSmudgeOverlay);
+}
+function updateSmudgePreview(l,grid){
+  if(smudgeOverlay.width!==canvas.width)smudgeOverlay.width=canvas.width;
+  if(smudgeOverlay.height!==canvas.height)smudgeOverlay.height=canvas.height;
+  if(mode!=='luftbild'||!selectedRegion?.swissLandGeometry){
+    smudgePreview=null;redrawSmudgeOverlay();return;
+  }
+  const sx=Math.round(canvas.width*l.margin/l.w),sy=Math.round(canvas.height*l.margin/l.h);
+  const sw=Math.max(1,Math.round(canvas.width*l.innerW/l.w)),sh=Math.max(1,Math.round(canvas.height*l.innerH/l.h));
+  const prev=smudgePreview;
+  const same=prev&&prev.region===selectedRegion&&prev.sw===sw&&prev.sh===sh&&
+    prev.l.b.minE===l.b.minE&&prev.l.b.maxE===l.b.maxE&&prev.l.b.minN===l.b.minN&&prev.l.b.maxN===l.b.maxN;
+  const mask=same?prev.mask:foreignPreviewMask(sw,sh,selectedRegion,selectedRegion.swissLandGeometry,l,{width:sw,height:sh});
+  smudgePreview={region:selectedRegion,l,grid,mask,sx,sy,sw,sh};
+  redrawSmudgeOverlay();
+}
 const smudgePointCount=()=>smudgeStrokes.reduce((sum,s)=>sum+s.points.length,0);
 function persistSmudges(){try{localStorage.setItem('ch-kartengenerator-ausland-verwisch-v1',JSON.stringify(smudgeStrokes));}catch{}}
 function syncSmudgeUI(){
@@ -121,17 +175,19 @@ function syncSmudgeUI(){
   const ready=enabled&&Boolean(selectedRegion.swissLandGeometry);
   $('smudgeArea').hidden=!enabled;
   $('smudgeTool').disabled=!ready;
-  $('smudgeUndo').disabled=!smudgeStrokes.length;
+  $('smudgeUndo').disabled=!smudgeHistory.length&&!smudgeStrokes.length;
   $('smudgeClear').disabled=!smudgeStrokes.length;
   if(!ready&&smudgeActive){smudgeActive=false;smudgePointer=null;}
   $('smudgeTool').setAttribute('aria-pressed',String(smudgeActive));
   $('smudgeTool').textContent=smudgeActive?'Verwischen beenden':'Verwisch-Pinsel einschalten';
   sheet.classList.toggle('tool-smudge',smudgeActive);
+  smudgeOverlay.hidden=!ready;
   if(enabled&&!ready)$('smudgeStatus').textContent='Amtliche Schweizer Landesgrenze wird geladen. Bis dahin bleibt der Pinsel gesperrt.';
-  else if(!smudgePointer)$('smudgeStatus').textContent=`${smudgePointCount()} Pinselpunkt(e) in ${smudgeStrokes.length} Strich(en). ${smudgeActive?'Im Ausland klicken und ziehen. Esc beendet den Pinsel.':'Pinsel zum Kaschieren von Auslands-Kacheln aktivieren.'}`;
+  else if(!smudgePointer)$('smudgeStatus').textContent=`${smudgePointCount()} Pinselpunkt(e) in ${smudgeStrokes.length} Strich(en). ${smudgeActive?'Im Ausland klicken und ziehen. Rot = nur Markierung. Esc beendet den Pinsel.':'Rot markiert – Verwischung erst beim PDF-Export.'}`;
 }
 function setSmudgeActive(active){
   if(active&&!(mode==='luftbild'&&selectedRegion?.swissLandGeometry))return;
+  if(!active)finishSmudge();
   smudgeActive=Boolean(active);
   if(smudgeActive){
     endRouteEditing();drawTool='move';sheet.classList.remove('tool-route','tool-circle','tool-erase');
@@ -146,8 +202,13 @@ function smudgePointFromEvent(e){
   const x=(e.clientX-b.left)/b.width*l.w,y=(e.clientY-b.top)/b.height*l.h;
   if(x<l.margin||x>l.margin+l.innerW||y<l.margin||y>l.margin+l.innerH)return null;
   const pt={e:l.b.minE+(x-l.margin)*l.scale/1000,n:l.b.maxN-(y-l.margin)*l.scale/1000};
-  if(geometryContainsPoint(selectedRegion.previewSwissLandGeometry||selectedRegion.swissLandGeometry,[pt.e,pt.n]) ||
-     geometryContainsPoint(selectedRegion.previewGeometry||selectedRegion.geometry,[pt.e,pt.n]))return null;
+  if(!pointInFullGrid(l,currentGameGrid(l),pt.e,pt.n))return null;
+  // Hit-test the exact same LV95 polygon mask that protects the export.
+  const p=smudgePreview;
+  if(!p||p.region!==selectedRegion||p.l.b.minE!==l.b.minE||p.l.b.maxN!==l.b.maxN||p.l.scale!==l.scale)return null;
+  const px=Math.min(p.sw-1,Math.floor((pt.e-l.b.minE)/l.groundW*p.sw));
+  const py=Math.min(p.sh-1,Math.floor((l.b.maxN-pt.n)/l.groundH*p.sh));
+  if(px<0||py<0||!p.mask.getContext('2d').getImageData(px,py,1,1).data[3])return null;
   return pt;
 }
 function eraseSmudgeAt(pt){
@@ -161,7 +222,7 @@ function eraseSmudgeAt(pt){
   if(removed){
     smudgeStrokes=smudgeStrokes.filter(s=>s.points.length);
     $('smudgeStatus').textContent=`${removed} Verwischpunkt(e) entfernt.`;
-    schedule(false);
+    queueSmudgeOverlay();
   }
 }
 function startSmudge(e){
@@ -169,39 +230,44 @@ function startSmudge(e){
   const point=smudgePointFromEvent(e);
   if(!point){$('smudgeStatus').textContent='Der Pinsel arbeitet ausschliesslich im Ausland – nicht in der Schweiz.';return true;}
   if($('smudgeErase').checked){
-    smudgePointer={id:e.pointerId,erase:true,last:point};eraseSmudgeAt(point);
+    rememberSmudges();smudgePointer={id:e.pointerId,erase:true,last:point};eraseSmudgeAt(point);
     canvas.setPointerCapture(e.pointerId);e.preventDefault();return true;
   }
-  if(smudgePointCount()>=SMUDGE_LIMIT){$('smudgeStatus').textContent='Pinselgrenze erreicht. Ältere Striche entfernen.';return true;}
+  if(smudgePointCount()>=SMUDGE_LIMIT||smudgeStrokes.length>=200){$('smudgeStatus').textContent='Pinselgrenze erreicht. Ältere Striche entfernen.';return true;}
   const diameter=Math.max(25,Math.min(2000,Number($('smudgeDiameter').value)||SMUDGE_DIAMETER_DEFAULT));
   const strength=Math.max(.05,Math.min(1,(Number($('smudgeStrength').value)||75)/100));
   const softness=Math.max(.1,Math.min(1,(Number($('smudgeSoftness').value)||80)/100));
   const stroke={id:drawId(),diameter,strength,softness,points:[point]};
-  smudgeStrokes.push(stroke);smudgePointer={id:e.pointerId,stroke,last:point};
+  rememberSmudges();smudgeStrokes.push(stroke);smudgePointer={id:e.pointerId,stroke,last:point};
   canvas.setPointerCapture(e.pointerId);e.preventDefault();
-  schedule(false);return true;
+  queueSmudgeOverlay();return true;
 }
 function continueSmudge(e){
   if(!smudgePointer||smudgePointer.id!==e.pointerId)return false;
   const next=smudgePointFromEvent(e);
-  if(!next)return true;
-  if(smudgePointer.erase){eraseSmudgeAt(next);smudgePointer.last=next;return true;}
-  const stroke=smudgePointer.stroke,last=smudgePointer.last;
-  const distance=Math.hypot(next.e-last.e,next.n-last.n);
-  const spacing=Math.max(12,stroke.diameter/4);
-  if(distance<spacing)return true;
-  for(let j=1;j<=Math.min(30,Math.ceil(distance/spacing));j++){
+  if(!next){smudgePointer.last=null;return true;}
+  const last=smudgePointer.last||next;
+  if(smudgePointer.erase){
+    const spacing=Math.max(8,(Number($('smudgeDiameter').value)||350)/4);
+    const steps=Math.min(SMUDGE_LIMIT,Math.max(1,Math.ceil(Math.hypot(next.e-last.e,next.n-last.n)/spacing)));
+    for(let j=1;j<=steps;j++)eraseSmudgeAt({e:last.e+(next.e-last.e)*j/steps,n:last.n+(next.n-last.n)*j/steps});
+    smudgePointer.last=next;return true;
+  }
+  const stroke=smudgePointer.stroke;
+  const distance=Math.hypot(next.e-last.e,next.n-last.n),spacing=Math.max(6,stroke.diameter/4);
+  if(smudgePointer.last&&distance<spacing)return true;
+  const steps=Math.max(1,Math.ceil(distance/spacing));
+  for(let j=1;j<=steps;j++){
     if(smudgePointCount()>=SMUDGE_LIMIT)break;
-    const step=Math.min(1,j*spacing/distance),pt={e:last.e+(next.e-last.e)*step,n:last.n+(next.n-last.n)*step};
-    // The brush may cross the national boundary; the raster mask protects A/B anyway.
-    if(!geometryContainsPoint(selectedRegion.previewSwissLandGeometry||selectedRegion.swissLandGeometry,[pt.e,pt.n]))stroke.points.push(pt);
+    const step=j/steps;
+    stroke.points.push({e:last.e+(next.e-last.e)*step,n:last.n+(next.n-last.n)*step});
   }
   smudgePointer.last=next;
-  schedule(false);return true;
+  queueSmudgeOverlay();return true;
 }
 function finishSmudge(){
   if(!smudgePointer)return;
-  smudgePointer=null;persistSmudges();syncSmudgeUI();schedule(false);
+  smudgePointer=null;persistSmudges();syncSmudgeUI();queueSmudgeOverlay();
 }
 try{const loaded=localStorage.getItem('ch-kartengenerator-spielfeld-v3.6');if(loaded)drawing=safeDrawing(JSON.parse(loaded));}catch{}
 const drawId=()=>globalThis.crypto?.randomUUID?.()||`${Date.now()}_${Math.random().toString(36).slice(2,9)}`;
@@ -226,7 +292,7 @@ function refreshDrawingItems(){
 function commitDrawing(){saveDrawingState();refreshDrawingItems();schedule(false);}
 function activateDrawTool(tool){
   if(!['move','route','circle','erase'].includes(tool))return;
-  if(smudgeActive){smudgeActive=false;smudgePointer=null;syncSmudgeUI();}
+  if(smudgeActive){finishSmudge();smudgeActive=false;syncSmudgeUI();}
   endRouteEditing();drawTool=tool;
   if(tool!=='move')setGeographyLock(true);
   sheet.classList.remove('tool-route','tool-circle','tool-erase');if(tool!=='move')sheet.classList.add('tool-'+tool);
@@ -458,7 +524,7 @@ function draw(){
   renderTimer=null;
   let l,plan;
   try {l=layout(cfg());plan=mode==='luftbild'?tilePlan(cfg()):null;}
-  catch(e){status(errorText(e),'error');$('cartographyInfo').textContent=errorText(e);$('quality').textContent='Keine massstabsgetreue Landeskarten-Ausgabe möglich.';return;}
+  catch(e){smudgePreview=null;redrawSmudgeOverlay();status(errorText(e),'error');$('cartographyInfo').textContent=errorText(e);$('quality').textContent='Keine massstabsgetreue Landeskarten-Ausgabe möglich.';return;}
   const style=(mode==='karte'||mode==='grau')?cartographyForScale(l.scale,l.mapStyle):null;
   $('cartographyInfo').hidden=!style;
   if(style){
@@ -520,9 +586,9 @@ function draw(){
     const sh=Math.max(1,Math.round(canvas.height*l.innerH/l.h));
     const raw=document.createElement('canvas');raw.width=sw;raw.height=sh;
     raw.getContext('2d').drawImage(canvas,sx,sy,sw,sh,0,0,sw,sh);
-    const local={...selectedRegion,geometry:selectedRegion.previewGeometry||selectedRegion.geometry,
-      swissLandGeometry:selectedRegion.previewSwissLandGeometry||selectedRegion.swissLandGeometry};
-    const result=renderAerialZones(raw,sw,sh,local,local.swissLandGeometry,l,{width:sw,height:sh},0,0,smudgeStrokes);
+    // Use the complete official polygons, not simplified preview boundaries.
+    // Preview never runs the blur; red brush markings are an independent layer.
+    const result=renderAerialZones(raw,sw,sh,selectedRegion,selectedRegion.swissLandGeometry,l,{width:sw,height:sh});
     ctx.drawImage(result,l.margin,l.margin,l.innerW,l.innerH);
   }
   finishFrame(l);
@@ -541,6 +607,7 @@ function draw(){
       ?'Kein vollständiges Rasterfeld im Ausschnitt! Kleinere Rasterweite oder grösseren Kartenausschnitt wählen.'
       :`${gameGrid.cols.length} ganze Spalten × ${gameGrid.rows.length} ganze Zeilen = ${gameGrid.cols.length*gameGrid.rows.length} vollständige Felder. Abgeschnittene Kacheln sind weiss ausgeblendet.`;
   }else if(!gridError)$('gameGridInfo').textContent='Aus: Randfelder werden wie bisher angezeigt.';
+  updateSmudgePreview(l,gameGrid);
   document.querySelector('.map-credit').textContent=drawing.routes.length?'© swisstopo · Routing: © OpenStreetMap-Mitwirkende':'© swisstopo';
   const n=mode==='kontur'?'Höhenlinien – swissALTI³D':SOURCES[mode].label;
   $('extentText').textContent=`${(l.groundW/1000).toFixed(2)} × ${(l.groundH/1000).toFixed(2)} km Gelände`;
@@ -657,17 +724,20 @@ async function pdfWmsMap(l,signal){
   addAttribution(pdf,l);
   return pdf;
 }
-async function pdfMap(l,signal){
+async function pdfMap(l,signal,exportSmudges=[]){
   if(mode==='karte'||mode==='grau')return pdfWmsMap(l,signal);
   const plan=tilePlan(cfg());
   if(plan.tiles.length>3200)throw new Error(`Zu viele Kacheln (${plan.tiles.length}). Papierformat/Massstab kleiner oder Ausgabeziel niedriger wählen.`);
   const pdf=freshPdf(l);
   pdf.saveGraphicsState();pdf.rect(l.margin,l.margin,l.innerW,l.innerH,null);pdf.clip();pdf.discardPath();
   const size=plan.resolution*256*1000/l.scale;
-  for(let index=0;index<plan.tiles.length;index+=6){
-    if(signal.aborted)throw abortErr();
-    const batch=plan.tiles.slice(index,index+6);
-    const loaded=await Promise.all(batch.map(async tile=>{
+  const tileKey=t=>t.x+':'+t.y;
+  const tileIndex=new Map(plan.tiles.map(t=>[tileKey(t),t]));
+  const buffers=new Map();
+  async function fetchTile(tile){
+    const key=tileKey(tile);
+    if(buffers.has(key))return buffers.get(key);
+    const pending=(async()=>{
       const url=tileUrl(mode,plan.z,tile.x,tile.y,l.scale,l.mapStyle);
       let response=null;
       for(let attempt=0;attempt<3;attempt++){
@@ -677,8 +747,43 @@ async function pdfMap(l,signal){
       if(!response?.ok)throw new Error(`WMTS-Kachel ${tile.x}/${tile.y} fehlt (HTTP ${response?.status}). PDF nicht erstellt.`);
       const mime=response.headers.get('content-type')||'';
       if(!mime.includes('image/'))throw new Error('WMTS lieferte keine Bilddaten – Export abgebrochen.');
-      return {tile,buffer:new Uint8Array(await response.arrayBuffer())};
-    }));
+      return new Uint8Array(await response.arrayBuffer());
+    })();
+    buffers.set(key,pending);
+    while(buffers.size>64)buffers.delete(buffers.keys().next().value);
+    return pending;
+  }
+  async function aerialTile(base,tile){
+    const span=plan.resolution*256;
+    const tileLayout={b:{minE:tile.minE,maxN:tile.maxN},groundW:span,groundH:span};
+    const rect={minE:tile.minE,maxE:tile.minE+span,minN:tile.maxN-span,maxN:tile.maxN};
+    const land=selectedRegion.swissLandGeometry;
+    if(!land||!smudgesIntersect(exportSmudges,rect))
+      return renderAerialZones(base,256,256,selectedRegion,land,tileLayout,{width:256,height:256});
+    // Same neighbourhood on both sides of each WMTS tile seam.
+    const left=tileIndex.has((tile.x-1)+':'+tile.y)?SMUDGE_HALO:0;
+    const right=tileIndex.has((tile.x+1)+':'+tile.y)?SMUDGE_HALO:0;
+    const top=tileIndex.has(tile.x+':'+(tile.y-1))?SMUDGE_HALO:0;
+    const bottom=tileIndex.has(tile.x+':'+(tile.y+1))?SMUDGE_HALO:0;
+    const padded=document.createElement('canvas');padded.width=256+left+right;padded.height=256+top+bottom;
+    const pctx=padded.getContext('2d');
+    pctx.drawImage(base,left,top);
+    for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+      if(!dx&&!dy)continue;
+      const neighbour=tileIndex.get((tile.x+dx)+':'+(tile.y+dy));
+      if(!neighbour)continue;
+      const bmp=await createImageBitmap(new Blob([await fetchTile(neighbour)],{type:'image/jpeg'}));
+      pctx.drawImage(bmp,left+dx*256,top+dy*256);bmp.close?.();
+    }
+    const result=renderAerialZones(padded,padded.width,padded.height,selectedRegion,land,tileLayout,{width:256,height:256},-left,-top,exportSmudges);
+    const out=document.createElement('canvas');out.width=256;out.height=256;
+    out.getContext('2d').drawImage(result,left,top,256,256,0,0,256,256);
+    return out;
+  }
+  for(let index=0;index<plan.tiles.length;index+=6){
+    if(signal.aborted)throw abortErr();
+    const batch=plan.tiles.slice(index,index+6);
+    const loaded=await Promise.all(batch.map(async tile=>({tile,buffer:await fetchTile(tile)})));
     for(const {tile,buffer} of loaded){
       const [x,y]=toPaper(l,tile.minE,tile.maxN);
       if(selectedRegion || mode==='grau'){
@@ -696,9 +801,7 @@ async function pdfMap(l,signal){
           }
         }
         const finalTile=(selectedRegion&&mode==='luftbild')
-          ? renderAerialZones(base,256,256,selectedRegion,selectedRegion.swissLandGeometry,
-              {b:{minE:tile.minE,maxN:tile.maxN},groundW:plan.resolution*256,groundH:plan.resolution*256},
-              {width:256,height:256},0,0,smudgeStrokes)
+          ? await aerialTile(base,tile)
           : composited;
         pdf.addImage(finalTile.toDataURL('image/jpeg',.97),'JPEG',x,y,size,size,undefined,'FAST');
       }else pdf.addImage(buffer,'JPEG',x,y,size,size,undefined,'FAST');
@@ -752,10 +855,16 @@ async function runTask(fn){
   try{await fn(aborter.signal);}catch(e){status(errorText(e),'error');console.error(e);}
   finally{working=false;aborter=null;$('cancel').hidden=true;for(const id of ['pdfButton','makeContours','svgAll','zipLevels'])$(id).disabled=false;}
 }
+async function requireSwissLandForExport(){
+  if(mode!=='luftbild'||!selectedRegion)return;
+  await requestSwissLandFor(selectedRegion);
+  if(!selectedRegion.swissLandGeometry)throw new Error('PDF nicht erstellt: Die amtliche Schweizer Landesgrenze fehlt. Bitte im Gebietemenü erneut laden.');
+}
 async function downloadPdf(){
   await runTask(async signal=>{
     const l=layout(cfg());
     const exportGrid=currentGameGrid(l);
+    const exportSmudges=mode==='luftbild'&&selectedRegion?structuredClone(smudgeStrokes):[];
     if(exportGrid?.empty&&!(mode==='kontur'&&$('contourBooklet').checked))throw new Error('Es passt keine vollständige Kachel in den Ausschnitt. Bitte Rasterweite verkleinern oder Ausschnitt vergrössern.');
     if(mode==='kontur'){
       if($('contourBooklet').checked){
@@ -796,11 +905,11 @@ async function downloadPdf(){
         });
         try{
           await streamed.start();
-          if(selectedRegion)await requestSwissLandFor(selectedRegion);
+          await requireSwissLandForExport();
           const {nativeDpi,gapBlocks,fallbackBlocks}=await createOriginalRasterPdf(l,mode,selectedRegion,[...$('mapFiles').files],{
             signal,onProgress:s=>status(s),streamPdf:streamed,
             allowMissingOrtho:$('allowMissingOrtho').checked,
-            smudges:selectedRegion&&mode==='luftbild'?smudgeStrokes:[],
+            smudges:exportSmudges,
             drawStreamOverlay:overlayStream
           });
           if(signal.aborted)throw abortErr();
@@ -811,21 +920,21 @@ async function downloadPdf(){
         return;
       }
       if($('exportSource').value==='original'){
-        if(selectedRegion&&mode==='luftbild')await requestSwissLandFor(selectedRegion);
+        await requireSwissLandForExport();
         const {pdf,nativeDpi,gapBlocks,fallbackBlocks}=await createOriginalRasterPdf(l,mode,selectedRegion,[...$('mapFiles').files],{
           signal,onProgress:s=>status(s),freshPdf,addAttribution,
           drawPdfOverlay:overlayPdf,
           drawStreamOverlay:overlayStream,
           allowMissingOrtho:$('allowMissingOrtho').checked,
-          smudges:selectedRegion&&mode==='luftbild'?smudgeStrokes:[]
+          smudges:exportSmudges
         });
         if(signal.aborted)throw abortErr();
         pdf.save('Original_'+l.dpi+'dpi_'+fileStem()+'.pdf');
         status(`Druck-PDF mit ${l.dpi} dpi erstellt (Quelle effektiv ca. ${Math.round(nativeDpi)} dpi).${fallbackBlocks?` ${format(fallbackBlocks)} Bildblöcke wurden mit dem swisstopo-Bilddienst ergänzt.`:''}${gapBlocks?` ${format(gapBlocks)} Blöcke bleiben als weisse Restlücken markiert.`:''} Massstab beim Druck 100 %.`, gapBlocks?'warning':'success');
         return;
       }
-      if(selectedRegion&&mode==='luftbild')await requestSwissLandFor(selectedRegion);
-      const pdf=await pdfMap(l,signal);if(signal.aborted)throw abortErr();
+      await requireSwissLandForExport();
+      const pdf=await pdfMap(l,signal,exportSmudges);if(signal.aborted)throw abortErr();
       pdf.save('WMTS_'+fileStem()+'.pdf');
     }
     status('PDF erstellt. Beim Ausdrucken 100 % / tatsächliche Grösse wählen.', 'success');
@@ -1054,7 +1163,7 @@ $('drawingImport').addEventListener('change',async()=>{
     const json=JSON.parse(await file.text());
     if(json.coordinateSystem!=='EPSG:2056')throw new Error('Die Datei ist nicht im Schweizer LV95-Koordinatensystem.');
     const next=safeDrawing(json);rememberDrawing();endRouteEditing();drawing=next;
-    if(Array.isArray(json.smudges)){smudgeStrokes=validateSmudges(json.smudges);persistSmudges();}
+    if(Array.isArray(json.smudges)){rememberSmudges();smudgeStrokes=validateSmudges(json.smudges);persistSmudges();}
     commitDrawing();drawingDescription(`${next.routes.length} Routen, ${next.circles.length} Spielfiguren und ${smudgeStrokes.length} Verwisch-Striche geladen.`);
   }catch(err){status('Spielfeld konnte nicht geladen werden: '+errorText(err),'error');}
   finally{$('drawingImport').value='';}
@@ -1103,11 +1212,11 @@ $('zipLevels').addEventListener('click',downloadStageZip);
 $('cancel').addEventListener('click',()=>aborter?.abort());
 $('heightFiles').addEventListener('change',()=>{invalidateContours();status(`${$('heightFiles').files.length} lokale GeoTIFF-Datei(en) ausgewählt.`);schedule();});
 $('smudgeTool').addEventListener('click',()=>setSmudgeActive(!smudgeActive));
-$('smudgeUndo').addEventListener('click',()=>{finishSmudge();smudgeStrokes.pop();persistSmudges();syncSmudgeUI();schedule(false);});
+$('smudgeUndo').addEventListener('click',()=>{finishSmudge();if(smudgeHistory.length)smudgeStrokes=JSON.parse(smudgeHistory.pop());else smudgeStrokes.pop();persistSmudges();syncSmudgeUI();queueSmudgeOverlay();});
 $('smudgeClear').addEventListener('click',()=>{
   finishSmudge();if(!smudgeStrokes.length)return;
   if(!confirm('Alle lokalen Verwisch-Striche entfernen?'))return;
-  smudgeStrokes=[];persistSmudges();syncSmudgeUI();schedule(false);
+  rememberSmudges();smudgeStrokes=[];persistSmudges();syncSmudgeUI();queueSmudgeOverlay();
 });
 $('smudgeDiameter').addEventListener('change',syncSmudgeUI);
 $('smudgeStrength').addEventListener('change',syncSmudgeUI);

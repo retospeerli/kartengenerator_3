@@ -4,6 +4,14 @@
  */
 const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
 export const SMUDGE_LIMIT=5000;
+// Export blocks read an extra halo that covers the full blur kernel.
+export const SMUDGE_HALO=40;
+export function smudgesIntersect(strokes,rect){
+  return strokes.some(s=>s.points.some(p=>{
+    const r=s.diameter/2;
+    return p.e+r>=rect.minE&&p.e-r<=rect.maxE&&p.n+r>=rect.minN&&p.n-r<=rect.maxN;
+  }));
+}
 export const SMUDGE_DIAMETER_DEFAULT=350;
 export const SMUDGE_STRENGTH_DEFAULT=.75;
 
@@ -63,6 +71,7 @@ export function smudgeForeignPixels(rgba,w,h,selectedMask,nationalMask,worldRect
     }
   }
   const original=new Uint8ClampedArray(rgba),result=new Uint8ClampedArray(rgba);
+  const applied=new Float32Array(w*h);
   function areaCount(arr,x0,y0,x1,y1){
     const a=y0*stride+x0,b=y0*stride+x1,c=y1*stride+x0,d=y1*stride+x1;
     return arr[d]-arr[b]-arr[c]+arr[a];
@@ -71,7 +80,7 @@ export function smudgeForeignPixels(rgba,w,h,selectedMask,nationalMask,worldRect
     const {x,y,rx,ry,strength,softness}=stamp;
     const x0=clamp(Math.floor(x-rx),0,w-1),x1=clamp(Math.ceil(x+rx),0,w-1);
     const y0=clamp(Math.floor(y-ry),0,h-1),y1=clamp(Math.ceil(y+ry),0,h-1);
-    const blurRadius=clamp(Math.round(Math.max(rx,ry)/4*(.55+.9*softness)),2,40);
+    const blurRadius=clamp(Math.round(Math.max(rx,ry)/4*(.55+.9*softness)),2,SMUDGE_HALO);
     for(let py=y0;py<=y1;py++)for(let px=x0;px<=x1;px++){
       const dx=(px+.5-x)/rx,dy=(py+.5-y)/ry,d2=dx*dx+dy*dy;
       const p=py*w+px;
@@ -82,6 +91,8 @@ export function smudgeForeignPixels(rgba,w,h,selectedMask,nationalMask,worldRect
       const mean=areaCount(integral,xa,ya,xb,yb)/n;
       const inside=clamp((1-Math.sqrt(d2))/Math.max(.02,softness),0,1);
       const opacity=strength*inside*inside*(3-2*inside);
+      if(opacity<=applied[p])continue;
+      applied[p]=opacity;
       const i=p*4;
       const adjusted=clamp(Math.round(original[i]*(1-opacity)+mean*opacity),0,255);
       result[i]=result[i+1]=result[i+2]=adjusted;

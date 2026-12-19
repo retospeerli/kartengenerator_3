@@ -6,14 +6,14 @@
 <meta name="theme-color" content="#f8fafc">
 <meta name="description" content="Schweizer Landeskarten, Orthofotos und Höhenlinien im festen Massstab für den Druck. Reine Browser-App für GitHub Pages.">
 <title>Schweizer Kartengenerator</title>
-<link rel="stylesheet" href="./style.css?v=3.15">
+<link rel="stylesheet" href="./style.css?v=3.16">
 <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/geotiff@2.1.4-beta.1/dist-browser/geotiff.js"></script>
-<script type="module" src="./app.js?v=3.15"></script>
+<script type="module" src="./app.js?v=3.16"></script>
 </head>
 <body>
-<header class="topbar"><div class="brand"><span class="mark">CH</span><div><strong>Schweizer Kartengenerator</strong><small>Landeskarten · Luftbilder · Kartonreliefs</small></div></div><span class="version">Version 3.15 · GitHub Pages</span></header>
+<header class="topbar"><div class="brand"><span class="mark">CH</span><div><strong>Schweizer Kartengenerator</strong><small>Landeskarten · Luftbilder · Kartonreliefs</small></div></div><span class="version">Version 3.16 · GitHub Pages</span></header>
 <main class="shell">
 <aside class="settings">
   <details class="settings-panel"><summary><h2><span class="step">1</span> Kartentyp</h2></summary><div class="settings-panel-body">
@@ -43,16 +43,16 @@
     <button id="clearRegion" class="secondary full" hidden>Auswahl entfernen</button>
     <div id="smudgeArea" class="smudge-area" hidden>
       <p class="hint"><strong>Ausland – Kachelnähte manuell kaschieren</strong></p>
-      <p class="hint">Nur bei ausgewählter Gemeinde oder ausgewähltem Kanton und nur im Ausland. Die Farbfläche und die Schweizer Graustufen bleiben unverändert. Pinselspuren werden in LV95 gespeichert und auch im PDF angewendet.</p>
+      <p class="hint">Nur bei ausgewählter Gemeinde oder ausgewähltem Kanton und nur im Ausland. Die Farbfläche und die Schweizer Graustufen bleiben unverändert. Markiere die Stellen direkt in der Vorschau mit transparentem Rot. Die tatsächliche Verwischung erfolgt erst beim PDF-Export; die roten Markierungen werden nicht exportiert. Pinselspuren bleiben geografisch gespeichert (LV95).</p>
       <button type="button" id="smudgeTool" class="secondary full" aria-pressed="false">Verwisch-Pinsel einschalten</button>
       <div class="two">
         <label>Pinseldurchmesser (m)<input id="smudgeDiameter" type="number" min="25" max="2000" step="25" value="350"></label>
         <label>Stärke (0–100 %)<input id="smudgeStrength" type="number" min="5" max="100" step="5" value="75"></label>
       </div>
       <label>Weichheit der Pinselränder (10–100 %)<input id="smudgeSoftness" type="number" min="10" max="100" step="5" value="80"></label>
-      <label class="checkline"><input id="smudgeErase" type="checkbox"> Radierer: lokale Verwischung wieder entfernen</label>
-      <div class="two"><button type="button" id="smudgeUndo" class="secondary full">Letzten Strich rückgängig</button><button type="button" id="smudgeClear" class="secondary full">Verwischungen löschen</button></div>
-      <p id="smudgeStatus" class="hint" aria-live="polite">Keine Verwischungen. Klicken und ziehen, um Kachelgrenzen im Ausland zu kaschieren.</p>
+      <label class="checkline"><input id="smudgeErase" type="checkbox"> Radierer: rote Markierung entfernen</label>
+      <div class="two"><button type="button" id="smudgeUndo" class="secondary full">Letzten Strich rückgängig</button><button type="button" id="smudgeClear" class="secondary full">Alle Markierungen löschen</button></div>
+      <p id="smudgeStatus" class="hint" aria-live="polite">Keine Markierungen. Klicken und ziehen, um Kachelgrenzen im Ausland zu kaschieren.</p>
     </div>
   </div></details>
   <details class="settings-panel"><summary><h2><span class="step">4</span> Format und Massstab</h2></summary><div class="settings-panel-body">
@@ -144,7 +144,7 @@
 <section class="workspace">
   <div class="workspace-head"><div><h1>Kartenvorschau</h1><p>Der Druckausschnitt bleibt beim Ansichtszoom unverändert. Zum Zeichnen die Karte sperren.</p></div><div class="toolbar"><button id="lockMap" type="button" aria-pressed="false" title="Kartenausschnitt und Druckmassstab fixieren">Karte sperren</button><button id="zoomIn" type="button" title="Nur die Bildschirmansicht vergrössern">+</button><button id="zoomOut" type="button" title="Nur die Bildschirmansicht verkleinern">−</button><button id="resetCenter" type="button" title="Bildschirmzoom und Verschiebung zurücksetzen">100 %</button></div></div>
   <div class="view-state" id="viewState" aria-live="polite">Kartenausschnitt bearbeitbar · Bildschirmansicht 100 %</div>
-  <div class="paper-stage"><div id="sheet" class="sheet"><canvas id="preview" aria-label="Interaktive Karten- und Druckvorschau"></canvas><div class="map-credit">© swisstopo</div></div></div>
+  <div class="paper-stage"><div id="sheet" class="sheet"><canvas id="preview" aria-label="Interaktive Karten- und Druckvorschau"></canvas><canvas id="smudgeOverlay" aria-hidden="true" hidden></canvas><div class="map-credit">© swisstopo</div></div></div>
   <div class="status-row"><div><strong id="extentText">–</strong><small id="detailText">LV95 · EPSG:2056</small></div><div><strong id="paperText">–</strong><small id="tileText">–</small></div></div>
   <div class="messages" id="messages" role="status" aria-live="polite">Bereit.</div>
   <details class="info"><summary>Hinweise zur Genauigkeit, swisstopo und Papierreliefs</summary>
